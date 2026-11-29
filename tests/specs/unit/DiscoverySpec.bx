@@ -1,0 +1,52 @@
+class extends="testbox.system.BaseSpec" {
+
+	function beforeAll(){
+		variables.root = expandPath( "/tests/tmp/discovery" );
+		if ( directoryExists( root ) ) {
+			directoryDelete( root, true );
+		}
+		directoryCreate( root, true );
+		directoryCopy( expandPath( "/tests/fixtures/discovery" ), root, true );
+		for ( var path in [ ".git/x.md", "_site/old.md", "boxlang_modules/m/changelog.md" ] ) {
+			directoryCreate( getDirectoryFromPath( root & "/" & path ), true, true );
+			fileWrite( root & "/" & path, "x" );
+		}
+	}
+
+	function afterAll(){
+		if ( directoryExists( root ) ) {
+			directoryDelete( root, true );
+		}
+	}
+
+	function run(){
+		describe( "Discovery", () => {
+			it( "finds .md and .bxm by extension only", () => {
+				var cfg = new models.Config().load( root );
+				cfg.ignore = [];
+				expect( new models.Discovery().find( cfg ) ).toBe( [ "about.bxm", "docs/README.md", "index.md", "posts/a.md", "private/z.md" ] );
+			} );
+
+			it( "honours configured ignore entries as path prefixes", () => {
+				var cfg = new models.Config().load( root );
+				cfg.ignore = [ "private" ];
+				var found = new models.Discovery().find( cfg );
+				expect( found ).notToInclude( "private/z.md" );
+				expect( found ).toInclude( "posts/a.md" );
+			} );
+
+			it( "skips the configured output directory even when renamed", () => {
+				directoryCreate( root & "/public", true, true );
+				fileWrite( root & "/public/x.md", "x" );
+				var cfg = new models.Config().load( root );
+				cfg.ignore = [];
+				cfg.outputDir = "public";
+				cfg.outputPath = cfg.siteRoot & "/public";
+				var found = new models.Discovery().find( cfg );
+				expect( found ).notToInclude( "public/x.md" );
+				expect( found ).toInclude( "index.md" );
+			} );
+		} );
+	}
+
+}

@@ -1,0 +1,37 @@
+class {
+
+	function find( required struct config ){
+		var root     = config.siteRoot;
+		var skipDirs = [ "_includes", "_data", config.outputDir ];
+		for ( var entry in config.ignore ) {
+			skipDirs.append( entry.replace( "\", "/", "all" ).reReplace( "^\./|/+$", "", "all" ) );
+		}
+
+		return directoryList( root, true, "path" )
+			.map( ( absolute ) => absolute.replace( "\", "/", "all" ).mid( len( root ) + 2, len( absolute ) ) )
+			.filter( ( relative ) => isRenderable( relative, skipDirs ) )
+			.sort( "text" );
+	}
+
+	private function isRenderable( required string relative, required array skipDirs ){
+		var extension = lCase( listLast( relative, "." ) );
+		if ( !listFindNoCase( "md,bxm", extension ) || !relative.contains( "." ) ) {
+			return false;
+		}
+		if ( lCase( relative ) == "readme.md" ) {
+			return false;
+		}
+		for ( var segment in relative.listToArray( "/" ) ) {
+			if ( segment.startsWith( "." ) || segment == "boxlang_modules" || segment == "node_modules" ) {
+				return false;
+			}
+		}
+		for ( var dir in skipDirs ) {
+			if ( relative.startsWith( dir & "/" ) ) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+}
