@@ -45,6 +45,7 @@ class extends="testbox.system.BaseSpec" {
 				{ inFile: "posts/hello.md", meta: { pattern: "/:year/:slug/", slug: "custom" }, permalink: "/2026/custom/", outFile: "2026/custom/index.html" },
 				{ inFile: "posts/hello.md", meta: { pattern: "/:title/", title: "Hello World" }, permalink: "/hello-world/", outFile: "hello-world/index.html" },
 				{ inFile: "posts/2026-03-07-hello.md", meta: { pattern: "/:title/", title: "  " }, permalink: "/hello/", outFile: "hello/index.html" },
+				{ inFile: "posts/hello.md", meta: { pattern: "/:title/", title: "Hello, World! (Part 2)" }, permalink: "/hello-world-part-2/", outFile: "hello-world-part-2/index.html" },
 				{ inFile: "a/b/page.md", meta: { pattern: "/:dir/:slug/" }, permalink: "/a/b/page/", outFile: "a/b/page/index.html" },
 				{ inFile: "page.md", meta: { pattern: "/:dir/:slug/" }, permalink: "/page/", outFile: "page/index.html" },
 				{ inFile: "page.md", meta: { pattern: ":slug.html" }, permalink: "/page.html", outFile: "page.html" },
@@ -73,6 +74,16 @@ class extends="testbox.system.BaseSpec" {
 
 			it( "ignores an empty pattern", () => {
 				expect( pl.resolve( "posts/x.md", { pattern: "", date: when } ).permalink ).toBe( "/posts/x/" );
+			} );
+		} );
+
+		describe( "Permalinks.cleanSlug", () => {
+			it( "slugifies, collapses repeated dashes and trims leading and trailing dashes", () => {
+				var pl = new models.Permalinks();
+				expect( pl.cleanSlug( "Hello, World!" ) ).toBe( "hello-world" );
+				expect( pl.cleanSlug( "  --Crème brûlée: a ##1 recipe?  " ) ).toBe( "creme-brulee-a-1-recipe" );
+				expect( pl.cleanSlug( "already-clean" ) ).toBe( "already-clean" );
+				expect( pl.cleanSlug( "!!!" ) ).toBe( "" );
 			} );
 		} );
 

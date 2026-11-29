@@ -126,6 +126,28 @@ else
 	pass "list"
 fi
 
+NEW_OUT="$( boxlang module:ssg new "Smoke Test: One" --draft --source site 2>&1 )"
+NEW_CODE=$?
+if [[ "$NEW_CODE" != "0" || "$NEW_OUT" != "posts/smoke-test-one.md" ]]; then
+	echo "$NEW_OUT"
+	fail "new: exit code $NEW_CODE or unexpected output"
+elif ! grep -qx 'title: "Smoke Test: One"' site/posts/smoke-test-one.md || ! grep -qx 'published: false' site/posts/smoke-test-one.md; then
+	cat site/posts/smoke-test-one.md
+	fail "new: site/posts/smoke-test-one.md has unexpected front matter"
+else
+	pass "new"
+fi
+
+RENEW_OUT="$( boxlang module:ssg new "Smoke Test: One" --source site 2>&1 )"
+RENEW_CODE=$?
+if [[ "$RENEW_CODE" != "1" || "$RENEW_OUT" != *"already exists"* ]]; then
+	echo "$RENEW_OUT"
+	fail "new again: exit code $RENEW_CODE, expected 1 with an 'already exists' message"
+else
+	pass "new refuses an existing file"
+fi
+rm -f site/posts/smoke-test-one.md
+
 printf '%s\n' '<bx:output>#noSuchFunction()#</bx:output>' > site/broken.bxm
 BROKEN_OUT="$( boxlang module:ssg build --source site 2>&1 )"
 BROKEN_CODE=$?

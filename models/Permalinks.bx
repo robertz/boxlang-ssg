@@ -41,7 +41,7 @@ class {
 			"day": dateTimeFormat( meta.date, "dd" ),
 			"slug": slug,
 			"name": name,
-			"title": len( title ) ? slugify( title ) : slug,
+			"title": len( title ) ? cleanSlug( title ) : slug,
 			"dir": find( "/", path ) ? reReplace( path, "/[^/]*$", "" ) : ""
 		};
 		var result = "";
@@ -57,6 +57,10 @@ class {
 			match = reFind( ":([A-Za-z]+)", rest, 1, true );
 		}
 		return reReplace( result & rest, "/{2,}", "/", "all" );
+	}
+
+	function cleanSlug( required string text ) {
+		return reReplace( reReplace( slugify( text ), "-{2,}", "-", "all" ), "^-+|-+$", "", "all" );
 	}
 
 	function fromPermalink( required string permalink, string fileExt = "" ) {

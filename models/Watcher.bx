@@ -1,0 +1,98 @@
+class {
+
+	function init( required any printer ){
+		variables.printer = printer;
+		return this;
+	}
+
+	function build( required string siteRoot, required struct options, required string verb ){
+		var builder = new Builder();
+		var started = getTickCount();
+		var result  = builder.build( siteRoot, options );
+		for ( var line in builder.problemLines( result.warnings ) ) {
+			variables.printer( line );
+		}
+		for ( var line in builder.problemLines( result.errors ) ) {
+			variables.printer( line );
+		}
+		if ( result.errors.len() ) {
+			variables.printer( "Build failed with #result.errors.len()# error(s)" );
+		} else {
+			variables.printer( "#verb# #result.written.len()# files in #getTickCount() - started# ms" );
+		}
+		return result;
+	}
+
+	function watch(
+		required string siteRoot,
+		required struct options,
+		required struct config,
+		required any afterRebuild,
+		any shouldStop = () => false
+	){
+		var before = snapshot( config );
+		while ( !shouldStop() ) {
+			sleep( 1000 );
+			before = poll( siteRoot, options, config, before, afterRebuild );
+		}
+	}
+
+	function poll(
+		required string siteRoot,
+		required struct options,
+		required struct config,
+		required struct before,
+		required any afterRebuild
+	){
+		var after = snapshot( config );
+		if ( !changed( before, after ) ) {
+			return before;
+		}
+		build( siteRoot, options, "Rebuilt" );
+		afterRebuild();
+		return after;
+	}
+
+	function snapshot( required struct config ){
+		var files = {};
+		walk( createObject( "java", "java.io.File" ).init( config.siteRoot ), "", config.outputPath, files );
+		return files;
+	}
+
+	function changed( required struct before, required struct after ){
+		if ( before.count() != after.count() ) {
+			return true;
+		}
+		for ( var path in after ) {
+			if ( !before.keyExists( path ) || before[ path ] != after[ path ] ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private function walk( required any directory, required string prefix, required string outputPath, required struct files ){
+		var entries = directory.listFiles();
+		if ( isNull( entries ) ) {
+			return;
+		}
+		var paths = createObject( "java", "java.nio.file.Files" );
+		for ( var entry in entries ) {
+			var name     = entry.getName();
+			var relative = prefix & name;
+			if ( entry.isDirectory() ) {
+				// symlinked directories can form cycles (a site's boxlang_modules may link back to it)
+				if ( name.startsWith( "." ) || paths.isSymbolicLink( entry.toPath() ) ) {
+					continue;
+				}
+				if ( entry.getAbsolutePath().replace( "\", "/", "all" ) == outputPath ) {
+					continue;
+				}
+				walk( entry, relative & "/", outputPath, files );
+			} else {
+				files[ relative ] = entry.lastModified();
+			}
+		}
+	}
+
+}
