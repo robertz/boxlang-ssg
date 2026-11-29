@@ -56,8 +56,8 @@ class extends="testbox.system.BaseSpec" {
 				expect( site.errors ).toBeEmpty();
 				expect( files( site.collections.post ) ).toBe( [ "new.md", "nodate.md", "old.md" ] );
 				site.templates.each( ( prc ) => expect( isDate( prc.date ) ).toBeTrue( prc.inFile ) );
-				expect( dateFormat( byFile( site, "new.md" ).date, "yyyy-mm-dd" ) ).toBe( "2024-06-01" );
-				expect( dateFormat( byFile( site, "nodate.md" ).date, "yyyy-mm-dd" ) ).toBe( "2022-01-01" );
+				expect( dateFormat( byFile( site, "new.md" ).date, "yyyy-MM-dd" ) ).toBe( "2024-06-01" );
+				expect( dateFormat( byFile( site, "nodate.md" ).date, "yyyy-MM-dd" ) ).toBe( "2022-01-01" );
 			} );
 
 			it( "omits published:false and future-dated posts from templates and collections", () => {

@@ -5,3 +5,4 @@ _site
 testbox/
 boxlang_modules/
 tests/tmp/
+tests/results/

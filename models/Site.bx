@@ -117,7 +117,7 @@ class {
 		var prc = duplicate( defaults );
 		prc.append( data );
 		defaults.each( ( key, value ) => {
-			if ( !prc.keyExists( key ) ) {
+			if ( !prc.keyExists( key ) || isNull( prc[ key ] ) ) {
 				prc[ key ] = value;
 			}
 		} );

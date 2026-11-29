@@ -13,7 +13,7 @@
 					<p class="h2">#prc.title#</p>
 					<div class="mb-2">
 						<strong>#prc.author ?: ""# </strong><br />
-						<span class="text-muted small">#dateFormat( prc.date, "mmm dd, yyyy" )#</span>
+						<span class="text-muted small">#dateFormat( prc.date, "MMM dd, yyyy" )#</span>
 					</div>
 					<p class="small">#prc.description#</p>
 				</div>
