@@ -16,9 +16,11 @@ class {
 			}
 		}
 
+		var pages = expandPagination( templates, buildCollections( templates, global ), errors );
+
 		return {
-			templates   : templates,
-			collections : buildCollections( templates, global ),
+			templates   : pages,
+			collections : buildCollections( pages, global ),
 			errors      : errors,
 			warnings    : warnings
 		};
@@ -58,6 +60,26 @@ class {
 		collections.tags = collections.tags.sort( "textnocase" );
 
 		return collections;
+	}
+
+	private function expandPagination( required array templates, required struct collections, required array errors ){
+		var paginator = new Paginator();
+		var expanded  = [];
+		for ( var prc in templates ) {
+			if ( !prc.keyExists( "pagination" ) ) {
+				expanded.append( prc );
+				continue;
+			}
+			try {
+				expanded.append( paginator.expand( prc, collections ), true );
+			} catch ( any e ) {
+				if ( e.type != "ssg.PaginationError" ) {
+					rethrow;
+				}
+				errors.append( { file : prc.inFile, message : e.message } );
+			}
+		}
+		return expanded;
 	}
 
 	private function buildPrc(

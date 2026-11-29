@@ -1,0 +1,11 @@
+<!---
+title: Hidden
+type: Hidden
+tags: [secret]
+excludeFromCollections: true
+permalink: /hidden/{{item}}/
+pagination:
+  alias: item
+  data: collections.global.items
+--->
+<p>hidden</p>

@@ -1,0 +1,10 @@
+<!---
+title: Listing
+type: Listing
+tags: [paged]
+permalink: /item/{{item}}/
+pagination:
+  alias: item
+  data: collections.global.items
+--->
+<p>item</p>
