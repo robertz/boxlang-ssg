@@ -1,3 +1,0 @@
-bx-jsoup
-bx-markdown@1.0.0
-bx-yaml

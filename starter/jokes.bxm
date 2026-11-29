@@ -2,7 +2,7 @@
 layout: main
 view: page
 title: Jokes
-permalink: /jokes/page/{{page}}/index.html
+permalink: /jokes/
 pagination:
   data: collections.global.jokes.jokes
   size: 5
