@@ -1,13 +1,14 @@
 class {
 
-	function load( required string siteRoot ){
+	function load( required string siteRoot, struct overrides = {} ){
 		var root = trimTrailingSlash( createObject( "java", "java.io.File" ).init( siteRoot ).getAbsolutePath().replace( "\", "/", "all" ) );
 		var cfg  = {
 			outputDir : "_site",
 			passthru  : [],
 			ignore    : [],
 			minify    : false,
-			tidyHtml  : false
+			tidyHtml  : false,
+			baseUrl   : ""
 		};
 
 		var configFile = root & "/ssg-config.json";
@@ -23,8 +24,10 @@ class {
 			}
 			cfg.append( userConfig );
 		}
+		cfg.append( overrides );
 
 		validateTypes( cfg );
+		cfg.append( parseBaseUrl( cfg.baseUrl ) );
 
 		var outputPath = resolveOutputPath( root, cfg.outputDir );
 
@@ -45,7 +48,7 @@ class {
 	}
 
 	private function validateTypes( required struct cfg ){
-		for ( var key in [ "outputDir", "passthru", "ignore", "minify", "tidyHtml" ] ) {
+		for ( var key in [ "outputDir", "passthru", "ignore", "minify", "tidyHtml", "baseUrl" ] ) {
 			if ( !cfg.keyExists( key ) ) {
 				throw( type = "ssg.ConfigError", message = "ssg-config.json: #key# must not be null" );
 			}
@@ -63,6 +66,30 @@ class {
 				throw( type = "ssg.ConfigError", message = "ssg-config.json: #key# must be true or false" );
 			}
 		}
+	}
+
+	private function parseBaseUrl( required any baseUrl ){
+		var invalid = "ssg-config.json: baseUrl must be an http:// or https:// URL or a path starting with /, without ? or ##";
+		if ( !isString( baseUrl ) ) {
+			throw( type = "ssg.ConfigError", message = invalid );
+		}
+		if ( !len( baseUrl ) ) {
+			return { pathPrefix : "", siteUrl : "" };
+		}
+		if ( baseUrl.find( "?" ) || baseUrl.find( "##" ) ) {
+			throw( type = "ssg.ConfigError", message = invalid );
+		}
+		var origin = "";
+		var path   = baseUrl;
+		var parts  = baseUrl.reFindNoCase( "^(https?://[^/]+)(.*)$", 1, true );
+		if ( parts.pos[ 1 ] ) {
+			origin = baseUrl.mid( parts.pos[ 2 ], parts.len[ 2 ] );
+			path   = parts.len[ 3 ] ? baseUrl.mid( parts.pos[ 3 ], parts.len[ 3 ] ) : "";
+		} else if ( !baseUrl.startsWith( "/" ) ) {
+			throw( type = "ssg.ConfigError", message = invalid );
+		}
+		var prefix = trimTrailingSlash( path );
+		return { pathPrefix : prefix, siteUrl : len( origin ) ? origin & prefix : "" };
 	}
 
 	private function isString( required any value ){

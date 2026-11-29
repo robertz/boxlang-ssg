@@ -18,9 +18,16 @@ class {
 		return false;
 	}
 
+	function serveOptions( required struct options ){
+		var result = duplicate( options );
+		result.baseUrl = "http://localhost:#options.port#";
+		return result;
+	}
+
 	function serve( required string siteRoot, required struct options ){
+		var buildOptions = serveOptions( options );
 		try {
-			var config = new Config().load( siteRoot );
+			var config = new Config().load( siteRoot, new Builder().configOverrides( buildOptions ) );
 		} catch ( any e ) {
 			if ( e.type != "ssg.ConfigError" ) {
 				rethrow;
@@ -29,7 +36,7 @@ class {
 			return 2;
 		}
 
-		build( siteRoot, options, "Built" );
+		build( siteRoot, buildOptions, "Built" );
 		directoryCreate( config.outputPath, true, true );
 
 		try {
@@ -46,7 +53,7 @@ class {
 				sleep( 1000 );
 				var after = snapshot( config );
 				if ( changed( before, after ) ) {
-					build( siteRoot, options, "Rebuilt" );
+					build( siteRoot, buildOptions, "Rebuilt" );
 					before = after;
 				}
 			}

@@ -1,0 +1,1 @@
+<bx:output><article>#prc.content#<bx:loop array="#prc.tags#" item="tag"><a href="#relUrl( "tag/" & slugify( tag ) & "/" )#">#tag#</a></bx:loop></article></bx:output>

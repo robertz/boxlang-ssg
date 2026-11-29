@@ -33,10 +33,23 @@ class extends="testbox.system.BaseSpec" {
 		directoryCreate( badTypeRoot, true );
 		fileWrite( badTypeRoot & "/listtype.md", "---" & nl & "type:" & nl & "  - a" & nl & "  - b" & nl & "---" & nl & "Body" & nl );
 		fileWrite( badTypeRoot & "/good.md", "---" & nl & "title: Good" & nl & "---" & nl & "Good body" & nl );
+
+		variables.baseUrlRoots = {};
+		for ( var name in [ "absolute", "path", "none" ] ) {
+			var target = expandPath( "/tests/tmp/site-baseurl-" & name );
+			if ( directoryExists( target ) ) {
+				directoryDelete( target, true );
+			}
+			directoryCreate( target, true );
+			directoryCopy( expandPath( "/tests/fixtures/baseurl" ), target, true );
+			baseUrlRoots[ name ] = target;
+		}
+		fileWrite( baseUrlRoots.path & "/ssg-config.json", "{ ""baseUrl"": ""/repo"", ""title"": ""Base Site"" }" );
+		fileWrite( baseUrlRoots.none & "/ssg-config.json", "{ ""title"": ""Base Site"" }" );
 	}
 
 	function afterAll(){
-		for ( var dir in [ root, errorRoot, mergeRoot, badTypeRoot ] ) {
+		for ( var dir in [ root, errorRoot, mergeRoot, badTypeRoot ].append( baseUrlRoots.valueArray(), true ) ) {
 			if ( directoryExists( dir ) ) {
 				directoryDelete( dir, true );
 			}
@@ -173,6 +186,54 @@ class extends="testbox.system.BaseSpec" {
 				expect( site.errors[ 1 ].file ).toBe( "listtype.md" );
 				expect( site.errors[ 1 ].message ).toInclude( "type" );
 				expect( files( site.templates ) ).toBe( [ "good.md" ] );
+			} );
+
+			it( "prefixes permalink with pathPrefix but leaves outFile alone, and sets absoluteUrl from siteUrl", () => {
+				var site  = loadSite( baseUrlRoots.absolute );
+				var about = byFile( site, "about.md" );
+				expect( site.errors ).toBeEmpty();
+				expect( about.permalink ).toBe( "/repo/about/" );
+				expect( about.outFile ).toBe( "about/index.html" );
+				expect( about.absoluteUrl ).toBe( "https://user.github.io/repo/about/" );
+				expect( byFile( site, "feed.bxm" ).permalink ).toBe( "/repo/feed.xml" );
+				expect( byFile( site, "feed.bxm" ).outFile ).toBe( "feed.xml" );
+				expect( site.collections.post.map( ( prc ) => prc.permalink ) ).toBe( [ "/repo/posts/three/", "/repo/posts/two/", "/repo/posts/one/" ] );
+			} );
+
+			it( "prefixes every pagination href, paged items and generated page permalinks exactly once", () => {
+				var site  = loadSite( baseUrlRoots.absolute );
+				var blogs = site.templates.filter( ( prc ) => prc.inFile == "blog.bxm" );
+				expect( blogs.map( ( prc ) => prc.permalink ) ).toBe( [ "/repo/blog/", "/repo/blog/page/2/" ] );
+				expect( blogs.map( ( prc ) => prc.outFile ) ).toBe( [ "blog/index.html", "blog/page/2/index.html" ] );
+				expect( blogs[ 1 ].absoluteUrl ).toBe( "https://user.github.io/repo/blog/" );
+				var info = blogs[ 1 ].paginationInfo;
+				expect( info.href ).toBe( {
+					"current"  : "/repo/blog/",
+					"previous" : "",
+					"next"     : "/repo/blog/page/2/",
+					"first"    : "/repo/blog/",
+					"last"     : "/repo/blog/page/2/"
+				} );
+				expect( info.pages.map( ( item ) => item.href ) ).toBe( [ "/repo/blog/", "/repo/blog/page/2/" ] );
+				expect( blogs[ 2 ].paginationInfo.href.previous ).toBe( "/repo/blog/" );
+				expect( blogs[ 1 ].pagedData.map( ( prc ) => prc.permalink ) ).toBe( [ "/repo/posts/three/", "/repo/posts/two/" ] );
+				var tagPages = site.templates.filter( ( prc ) => prc.inFile == "tags.bxm" );
+				expect( tagPages.map( ( prc ) => prc.permalink ) ).toBe( [ "/repo/tag/misc/", "/repo/tag/news/" ] );
+			} );
+
+			it( "uses the prefixed permalink as absoluteUrl when baseUrl is a bare path", () => {
+				var about = byFile( loadSite( baseUrlRoots.path ), "about.md" );
+				expect( about.permalink ).toBe( "/repo/about/" );
+				expect( about.absoluteUrl ).toBe( "/repo/about/" );
+			} );
+
+			it( "leaves permalinks unprefixed and absoluteUrl equal to permalink without baseUrl", () => {
+				var site  = loadSite( baseUrlRoots.none );
+				var about = byFile( site, "about.md" );
+				expect( about.permalink ).toBe( "/about/" );
+				expect( about.absoluteUrl ).toBe( "/about/" );
+				var blogs = site.templates.filter( ( prc ) => prc.inFile == "blog.bxm" );
+				expect( blogs[ 1 ].paginationInfo.href.next ).toBe( "/blog/page/2/" );
 			} );
 		} );
 	}

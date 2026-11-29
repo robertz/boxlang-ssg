@@ -1,0 +1,9 @@
+<!---
+title: Tag
+permalink: /tag/{{tag}}/
+excludeFromCollections: true
+pagination:
+  alias: tag
+  data: collections.tags
+--->
+<bx:output><bx:loop array="#collections.byTag[ slugify( prc.tag ) ]#" item="post"><a href="#post.permalink#">#post.title#</a></bx:loop></bx:output>

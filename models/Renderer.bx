@@ -25,6 +25,17 @@ class {
 				throw( type = "ssg.RenderError", message = e.message, detail = "_includes/applicationHelper.bxm" );
 			}
 		}
+
+		var pathPrefix = config.pathPrefix ?: "";
+		var siteUrl    = config.siteUrl ?: "";
+		var origin     = len( siteUrl ) ? siteUrl.left( len( siteUrl ) - len( pathPrefix ) ) : "";
+		var builtInRel = ( required string path ) => pathPrefix & ( path.startsWith( "/" ) ? path : "/" & path );
+		if ( !variables.keyExists( "relUrl" ) ) {
+			variables.relUrl = builtInRel;
+		}
+		if ( !variables.keyExists( "absUrl" ) ) {
+			variables.absUrl = ( required string path ) => origin & builtInRel( path );
+		}
 		return this;
 	}
 

@@ -21,6 +21,9 @@ class {
 		}
 
 		var pages = expandPagination( templates, buildCollections( templates, global ), errors );
+		for ( var page in pages ) {
+			applyBaseUrl( page, config.pathPrefix ?: "", config.siteUrl ?: "" );
+		}
 
 		return {
 			templates   : pages,
@@ -64,6 +67,27 @@ class {
 		collections.tags = collections.tags.sort( "textnocase" );
 
 		return collections;
+	}
+
+	// Paged items are references to these same structs, so each struct is prefixed exactly once here.
+	private function applyBaseUrl( required struct prc, required string pathPrefix, required string siteUrl ){
+		prc.absoluteUrl = len( siteUrl ) ? siteUrl & prc.permalink : pathPrefix & prc.permalink;
+		if ( !len( pathPrefix ) ) {
+			return;
+		}
+		prc.permalink = pathPrefix & prc.permalink;
+		if ( !prc.keyExists( "pagination" ) || !prc.keyExists( "paginationInfo" ) ) {
+			return;
+		}
+		var info = prc.paginationInfo;
+		for ( var key in info.href ) {
+			if ( len( info.href[ key ] ) ) {
+				info.href[ key ] = pathPrefix & info.href[ key ];
+			}
+		}
+		for ( var item in info.pages ) {
+			item.href = pathPrefix & item.href;
+		}
 	}
 
 	private function expandPagination( required array templates, required struct collections, required array errors ){

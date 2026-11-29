@@ -1,0 +1,5 @@
+<bx:script>
+function assetLink( required string path ){
+	return relUrl( path );
+}
+</bx:script>

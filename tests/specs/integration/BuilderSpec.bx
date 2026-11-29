@@ -28,6 +28,19 @@ class extends="testbox.system.BaseSpec" {
 		return new models.Builder().build( siteRoot, { source : "", verbose : false, drafts : false, port : 8080 } );
 	}
 
+	private function outputFiles( required string siteRoot ){
+		var outputRoot = siteRoot & "/_site/";
+		var found      = {};
+		for ( var path in directoryList( outputRoot, true, "path", "", "", "file" ) ) {
+			found[ path.replace( "\", "/", "all" ).mid( len( outputRoot ) + 1, len( path ) ) ] = fileRead( path, "utf-8" );
+		}
+		return found;
+	}
+
+	private function hrefs( required string html ){
+		return html.reMatch( "(href|src)=""[^""]*""" ).map( ( attr ) => attr.listRest( "=" ).mid( 2, len( attr.listRest( "=" ) ) - 2 ) );
+	}
+
 	private function read( required string siteRoot, required string path ){
 		return fileRead( siteRoot & "/_site/" & path, "utf-8" );
 	}
@@ -208,6 +221,61 @@ class extends="testbox.system.BaseSpec" {
 				expect( result.errors[ 1 ].file ).toBe( "broken.md" );
 				expect( result.written ).toBeEmpty();
 				expect( directoryExists( root & "/_site" ) ).toBeFalse();
+			} );
+		} );
+
+		describe( "Builder.build with baseUrl", () => {
+			it( "prefixes every internal href and each resolves to a written file once the prefix is stripped", () => {
+				var root   = copyFixture( "baseurl" );
+				var result = build( root );
+				expect( result.errors ).toBeEmpty();
+				var checked = 0;
+				var output  = outputFiles( root );
+				for ( var path in output ) {
+					if ( !path.reFind( "\.(html|xml)$" ) ) {
+						continue;
+					}
+					for ( var href in hrefs( output[ path ] ) ) {
+						var sitePath = href.startsWith( "https://user.github.io" ) ? href.mid( len( "https://user.github.io" ) + 1, len( href ) ) : href;
+						expect( sitePath ).toMatch( "^/repo/", "#path#: #href#" );
+						expect( sitePath ).notToMatch( "^/repo/repo", "#path#: #href#" );
+						var target = sitePath.mid( len( "/repo/" ) + 1, len( sitePath ) );
+						if ( !len( target ) || target.endsWith( "/" ) ) {
+							target &= "index.html";
+						}
+						expect( result.written ).toInclude( target, "#path#: #href#" );
+						checked++;
+					}
+				}
+				expect( checked ).toBeGT( 30 );
+				var about = read( root, "about/index.html" );
+				expect( about ).toInclude( "<title>About - Base Site</title>" );
+				expect( about ).toInclude( "<link rel=""canonical"" href=""https://user.github.io/repo/about/"">" );
+				expect( about ).toInclude( "href=""https://user.github.io/repo/feed.xml""" );
+				expect( read( root, "feed.xml" ) ).toInclude( "<link href=""https://user.github.io/repo/posts/three/""/>" );
+				expect( result.written ).toInclude( "blog/page/2/index.html" );
+			} );
+
+			it( "builds at the root with a localhost siteUrl when options.baseUrl overrides the config", () => {
+				var root   = copyFixture( "baseurl", "baseurl-override" );
+				var result = new models.Builder().build( root, { source : "", verbose : false, drafts : false, port : 9090, baseUrl : "http://localhost:9090" } );
+				expect( result.errors ).toBeEmpty();
+				var about = read( root, "about/index.html" );
+				expect( about ).toInclude( "<link rel=""canonical"" href=""http://localhost:9090/about/"">" );
+				expect( about ).toInclude( "href=""/assets/site.css""" );
+				expect( about ).notToInclude( "/repo" );
+			} );
+
+			it( "produces identical output with baseUrl absent, empty or /", () => {
+				var plain = copyFixture( "build-basic", "baseurl-plain" );
+				expect( build( plain ).errors ).toBeEmpty();
+				var expected = outputFiles( plain );
+				for ( var value in [ "", "/" ] ) {
+					var root = copyFixture( "build-basic", "baseurl-plain-" & len( value ) );
+					fileWrite( root & "/ssg-config.json", "{ ""passthru"": [ ""assets"" ], ""baseUrl"": ""#value#"" }" );
+					expect( build( root ).errors ).toBeEmpty();
+					expect( outputFiles( root ) ).toBe( expected, "baseUrl [#value#]" );
+				}
 			} );
 		} );
 

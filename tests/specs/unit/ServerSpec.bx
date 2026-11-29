@@ -180,6 +180,32 @@ class extends="testbox.system.BaseSpec" {
 					occupied.close();
 				}
 			} );
+
+			it( "serveOptions overrides baseUrl with a localhost URL on the chosen port and leaves the input alone", () => {
+				var options = { source : "", verbose : false, drafts : false, port : 9191 };
+				var result  = new models.Server().serveOptions( options );
+				expect( result.baseUrl ).toBe( "http://localhost:9191" );
+				expect( result.port ).toBe( 9191 );
+				expect( options.keyExists( "baseUrl" ) ).toBeFalse();
+			} );
+
+			it( "serve builds a baseUrl site at the root with a localhost siteUrl", () => {
+				var root     = copyFixture( "baseurl", "serve-baseurl" );
+				var loopback = createObject( "java", "java.net.InetAddress" ).getByName( "127.0.0.1" );
+				var occupied = createObject( "java", "java.net.ServerSocket" ).init( 0, 1, loopback );
+				try {
+					var port      = occupied.getLocalPort();
+					var ssgServer = prepareMock( new models.Server() );
+					ssgServer.$( "out" );
+					expect( ssgServer.serve( root, { source : root, verbose : false, drafts : false, port : port } ) ).toBe( 2 );
+					var about = fileRead( root & "/_site/about/index.html", "utf-8" );
+					expect( about ).toInclude( "<link rel=""canonical"" href=""http://localhost:#port#/about/"">" );
+					expect( about ).toInclude( "href=""/assets/site.css""" );
+					expect( about ).notToInclude( "/repo" );
+				} finally {
+					occupied.close();
+				}
+			} );
 		} );
 	}
 

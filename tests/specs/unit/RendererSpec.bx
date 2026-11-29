@@ -7,12 +7,38 @@ class extends="testbox.system.BaseSpec" {
 		}
 		directoryCreate( helperRoot & "/_includes", true );
 		fileWrite( helperRoot & "/_includes/applicationHelper.bxm", "<bx:output>##noSuchHelper()##</bx:output>" & char( 10 ) );
+
+		variables.urlRoot = expandPath( "/tests/tmp/render-urls" );
+		if ( directoryExists( urlRoot ) ) {
+			directoryDelete( urlRoot, true );
+		}
+		directoryCreate( urlRoot & "/_includes/layouts", true );
+		fileWrite( urlRoot & "/_includes/applicationHelper.bxm", "<bx:script>" & char( 10 ) & "function linkTo( required string target ){ return relUrl( target ); }" & char( 10 ) & "</bx:script>" & char( 10 ) );
+		fileWrite( urlRoot & "/urls.bxm", "<bx:output>[t:##relUrl( ""a/"" )##|##absUrl( ""b"" )##|##config.title##|##linkTo( ""c"" )##]</bx:output>" );
+		fileWrite( urlRoot & "/_includes/urls.bxm", "<bx:output>[v:##relUrl( ""/v"" )##|##absUrl( ""/v"" )##|##config.title##|##prc.content##]</bx:output>" );
+		fileWrite( urlRoot & "/_includes/layouts/urls.bxm", "<bx:output>[l:##relUrl( ""l"" )##|##absUrl( ""/l"" )##|##config.title##|##renderedHtml##]</bx:output>" );
+
+		variables.overrideRoot = expandPath( "/tests/tmp/render-urls-override" );
+		if ( directoryExists( overrideRoot ) ) {
+			directoryDelete( overrideRoot, true );
+		}
+		directoryCreate( overrideRoot & "/_includes", true );
+		fileWrite( overrideRoot & "/_includes/applicationHelper.bxm", "<bx:script>" & char( 10 ) & "function relUrl( required string target ){ return ""custom:"" & target; }" & char( 10 ) & "</bx:script>" & char( 10 ) );
+		fileWrite( overrideRoot & "/page.bxm", "<bx:output>##relUrl( ""x"" )##|##absUrl( ""y"" )##</bx:output>" );
 	}
 
 	function afterAll(){
-		if ( directoryExists( helperRoot ) ) {
-			directoryDelete( helperRoot, true );
+		for ( var dir in [ helperRoot, urlRoot, overrideRoot ] ) {
+			if ( directoryExists( dir ) ) {
+				directoryDelete( dir, true );
+			}
 		}
+	}
+
+	private function renderUrls( required struct config ){
+		var cfg = { minify : false, tidyHtml : false, title : "T" };
+		cfg.append( config );
+		return new models.Renderer( urlRoot, {}, cfg ).render( { inFile : "urls.bxm", view : "urls", layout : "urls", content : "", fileExt : "html" } );
 	}
 
 	private function newRenderer( struct config = {} ){
@@ -88,6 +114,22 @@ class extends="testbox.system.BaseSpec" {
 				}
 				expect( caught.type ?: "" ).toBe( "ssg.RenderError" );
 				expect( caught.detail ?: "" ).toBe( "_includes/applicationHelper.bxm" );
+			} );
+
+			it( "exposes relUrl, absUrl and config to templates, views, layouts and helper functions", () => {
+				var html = renderUrls( { pathPrefix : "/repo", siteUrl : "https://ex.com/repo" } );
+				expect( html ).toBe( "[l:/repo/l|https://ex.com/repo/l|T|[v:/repo/v|https://ex.com/repo/v|T|[t:/repo/a/|https://ex.com/repo/b|T|/repo/c]]]" );
+			} );
+
+			it( "absUrl falls back to relUrl without an origin, and both work without baseUrl keys", () => {
+				expect( renderUrls( { pathPrefix : "/repo", siteUrl : "" } ) ).toBe( "[l:/repo/l|/repo/l|T|[v:/repo/v|/repo/v|T|[t:/repo/a/|/repo/b|T|/repo/c]]]" );
+				expect( renderUrls( {} ) ).toBe( "[l:/l|/l|T|[v:/v|/v|T|[t:/a/|/b|T|/c]]]" );
+				expect( renderUrls( { pathPrefix : "", siteUrl : "http://localhost:8080" } ) ).toBe( "[l:/l|http://localhost:8080/l|T|[v:/v|http://localhost:8080/v|T|[t:/a/|http://localhost:8080/b|T|/c]]]" );
+			} );
+
+			it( "lets a relUrl defined in applicationHelper.bxm win over the built-in one", () => {
+				var renderer = new models.Renderer( overrideRoot, {}, { minify : false, tidyHtml : false, pathPrefix : "/repo", siteUrl : "" } );
+				expect( renderer.render( { inFile : "page.bxm", view : "", layout : "none", content : "", fileExt : "html" } ) ).toBe( "custom:x|/repo/y" );
 			} );
 		} );
 	}

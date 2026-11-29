@@ -1,0 +1,4 @@
+<!---
+title: Home
+--->
+<bx:output><ul><bx:loop array="#collections.post#" item="post"><li><a href="#post.permalink#">#post.title#</a></li></bx:loop></ul></bx:output>

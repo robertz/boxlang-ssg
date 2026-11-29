@@ -4,7 +4,7 @@ class {
 		var result = { written : [], errors : [], warnings : [] };
 
 		try {
-			var config = new Config().load( siteRoot );
+			var config = new Config().load( siteRoot, configOverrides( options ) );
 		} catch ( any e ) {
 			if ( e.type != "ssg.ConfigError" ) {
 				rethrow;
@@ -57,6 +57,10 @@ class {
 		}
 
 		return result;
+	}
+
+	function configOverrides( required struct options ){
+		return options.keyExists( "baseUrl" ) ? { baseUrl : options.baseUrl } : {};
 	}
 
 	function clean( required string siteRoot ){
