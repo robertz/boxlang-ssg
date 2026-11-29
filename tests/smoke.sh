@@ -21,7 +21,10 @@ strip_ansi() {
 # TestBox 7.2.x's runner throws after printing its report on BoxLang 1.19, so it always
 # exits non-zero; the reporter output is the only reliable result.
 cd "$REPO_ROOT" || exit 1
-SPEC_OUT="$( ./testbox/run --directory=tests.specs 2>&1 | strip_ansi )"
+# The specs run under their own empty BoxLang home, as on CI, so globally installed
+# modules (bx-compat-cfml changes null handling) cannot hide a failure.
+mkdir -p "$REPO_ROOT/tests/tmp/spec-home"
+SPEC_OUT="$( BOXLANG_HOME="$REPO_ROOT/tests/tmp/spec-home" ./testbox/run --directory=tests.specs 2>&1 | strip_ansi )"
 SPEC_PASSED="$( echo "$SPEC_OUT" | sed -nE 's/^\[ .* Passed: ([0-9]+) \]$/\1/p' | tail -1 )"
 SPEC_FAILED="$( echo "$SPEC_OUT" | sed -nE 's/^\[ .* Failed: ([0-9]+) \]$/\1/p' | tail -1 )"
 SPEC_ERRORS="$( echo "$SPEC_OUT" | sed -nE 's/^\[ .* Errors: ([0-9]+) \]$/\1/p' | tail -1 )"

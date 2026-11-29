@@ -251,7 +251,12 @@ class {
 			return data;
 		}
 		var merged = duplicate( inherited );
-		merged.append( data.filter( ( key ) => data.keyExists( key ) || !merged.keyExists( key ) ) );
+		// a key written with no value (`tone:`) is null and must not erase an inherited default
+		for ( var key in data.keyArray() ) {
+			if ( !isNull( data[ key ] ) ) {
+				merged[ key ] = data[ key ];
+			}
+		}
 		return merged;
 	}
 
