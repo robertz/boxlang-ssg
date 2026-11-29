@@ -63,6 +63,13 @@ class {
 		deleteOutput( new Config().load( siteRoot ) );
 	}
 
+	function problemLines( required array problems ){
+		return problems.map( ( problem ) => {
+			var prefix = problem.file & ": ";
+			return prefix & ( problem.message.startsWith( prefix ) ? problem.message.mid( len( prefix ) + 1, len( problem.message ) ) : problem.message );
+		} );
+	}
+
 	private function deleteOutput( required struct config ){
 		if ( directoryExists( config.outputPath ) ) {
 			directoryDelete( config.outputPath, true );

@@ -64,6 +64,16 @@ class extends="testbox.system.BaseSpec" {
 				expect( lines[ 1 ] ).toInclude( "ssg-no-such-miniserver" );
 				expect( directoryExists( root & "/_site" ) ).toBeFalse();
 			} );
+
+			it( "serve returns 2 naming the port when the miniserver exits early", () => {
+				var root      = copyFixture( "build-basic", "early-exit" );
+				var ssgServer = prepareMock( new models.Server( "/usr/bin/false" ) );
+				ssgServer.$( "out" );
+				expect( ssgServer.serve( root, { source : root, verbose : false, drafts : false, port : 8097 } ) ).toBe( 2 );
+				var lines = ssgServer.$callLog().out.map( ( call ) => call[ 1 ] );
+				expect( lines.last() ).toBe( "/usr/bin/false exited with code 1 (is port 8097 already in use?)" );
+				expect( fileExists( root & "/_site/index.html" ) ).toBeTrue();
+			} );
 		} );
 	}
 

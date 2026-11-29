@@ -67,7 +67,7 @@ class {
 			while ( true ) {
 				sleep( 1000 );
 				if ( !child.isAlive() ) {
-					out( "#variables.binary# exited with code #child.exitValue()#" );
+					out( "#variables.binary# exited with code #child.exitValue()# (is port #options.port# already in use?)" );
 					return 2;
 				}
 				var after = snapshot( config );
@@ -147,10 +147,8 @@ class {
 	}
 
 	private function printProblems( required array problems ){
-		for ( var problem in problems ) {
-			var prefix  = problem.file & ": ";
-			var message = problem.message.startsWith( prefix ) ? problem.message.mid( len( prefix ) + 1, len( problem.message ) ) : problem.message;
-			out( prefix & message );
+		for ( var line in new Builder().problemLines( problems ) ) {
+			out( line );
 		}
 	}
 

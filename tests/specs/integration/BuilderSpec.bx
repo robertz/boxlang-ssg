@@ -189,6 +189,17 @@ class extends="testbox.system.BaseSpec" {
 			} );
 		} );
 
+		describe( "Builder.problemLines", () => {
+			it( "formats each problem as '<file>: <message>' without repeating a prefix the message already has", () => {
+				var lines = new models.Builder().problemLines( [
+					{ file : "a.md", message : "bad front matter" },
+					{ file : "ssg-config.json", message : "ssg-config.json: outputDir must be a string" }
+				] );
+				expect( lines ).toBe( [ "a.md: bad front matter", "ssg-config.json: outputDir must be a string" ] );
+				expect( new models.Builder().problemLines( [] ) ).toBe( [] );
+			} );
+		} );
+
 		describe( "Builder.clean", () => {
 			it( "clean removes the output directory", () => {
 				var root = copyFixture( "build-bare", "build-clean" );
