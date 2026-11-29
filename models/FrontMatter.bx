@@ -1,0 +1,74 @@
+class {
+
+	function parse( required string absolutePath ) {
+		var isBxm = absolutePath.lcase().endsWith( ".bxm" );
+		var text = fileRead( absolutePath, "utf-8" );
+		if ( text.len() && text.left( 1 ) == char( 65279 ) ) text = text.mid( 2, text.len() );
+		text = text.replace( char( 13 ) & char( 10 ), char( 10 ), "all" );
+		return isBxm ? parseBxm( text, absolutePath ) : parseMarkdown( text, absolutePath );
+	}
+
+	private function parseMarkdown( required string text, required string path ) {
+		var lines = text.listToArray( char( 10 ), true );
+		if ( !lines.len() || lines[ 1 ].rtrim() != "---" ) return result( {}, text, "" );
+		var closeAt = 0;
+		for ( var i = 2; i <= lines.len(); i++ ) {
+			if ( lines[ i ].rtrim() == "---" ) {
+				closeAt = i;
+				break;
+			}
+		}
+		if ( !closeAt ) {
+			throw( type = "ssg.FrontMatterError", message = "Front matter has no closing ---", detail = path );
+		}
+		var yaml = lines.slice( 2, closeAt - 2 ).toList( char( 10 ) );
+		var body = closeAt < lines.len() ? lines.slice( closeAt + 1 ).toList( char( 10 ) ) : "";
+		var data = {};
+		if ( yaml.trim().len() ) {
+			try {
+				data = yamlDeserialize( yaml.trim() );
+			} catch ( any e ) {
+				throw( type = "ssg.FrontMatterError", message = "Front matter is not valid YAML: " & e.message, detail = path );
+			}
+			if ( !isStruct( data ) ) {
+				throw( type = "ssg.FrontMatterError", message = "Front matter must be a YAML mapping", detail = path );
+			}
+		}
+		return result( data, body, "" );
+	}
+
+	private function parseBxm( required string text, required string path ) {
+		if ( text.left( 5 ) != "<!---" ) return result( {}, text, "" );
+		var closeAt = text.find( "--->", 6 );
+		if ( !closeAt ) {
+			throw( type = "ssg.FrontMatterError", message = "Front matter comment has no closing --->", detail = path );
+		}
+		var inner = text.mid( 6, closeAt - 6 ).trim();
+		var data = "";
+		var parsed = false;
+		try {
+			data = yamlDeserialize( inner );
+			parsed = isStruct( data );
+		} catch ( any e ) {
+			parsed = false;
+		}
+		if ( !parsed ) {
+			return result( {}, text, "Leading <!--- ---> comment is not YAML front matter; left in the body" );
+		}
+		var body = text.mid( closeAt + 4, text.len() );
+		if ( body.left( 1 ) == char( 10 ) ) body = body.mid( 2, body.len() );
+		return result( data, body, "" );
+	}
+
+	private function result( required struct data, required string body, required string warning ) {
+		if ( data.keyArray().find( "tags" ) ) {
+			if ( isNull( data.tags ) ) {
+				data.tags = [];
+			} else if ( isArray( data.tags ) && data.tags.len() && isArray( data.tags[ 1 ] ) ) {
+				data.tags = data.tags[ 1 ];
+			}
+		}
+		return { data: data, body: body, warning: warning };
+	}
+
+}

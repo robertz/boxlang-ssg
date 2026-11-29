@@ -1,0 +1,100 @@
+class extends="testbox.system.BaseSpec" {
+
+	function run(){
+		describe( "FrontMatter", () => {
+			beforeEach( () => {
+				variables.fm = new models.FrontMatter();
+				variables.dir = expandPath( "/tests/fixtures/frontmatter" ) & "/";
+			} );
+
+			it( "md: parses YAML between --- markers and returns the rest as body", () => {
+				var r = fm.parse( dir & "basic.md" );
+				expect( r.data.title ).toBe( "Hello" );
+				expect( r.data.layout ).toBe( "main" );
+				expect( r.body ).toInclude( "## Body" );
+				expect( r.body ).notToInclude( "title:" );
+				expect( r.warning ).toBe( "" );
+			} );
+
+			it( "md: no front matter returns empty data and the whole file as body", () => {
+				var r = fm.parse( dir & "none.md" );
+				expect( r.data ).toBeEmpty();
+				expect( r.body ).toInclude( "## Just body" );
+			} );
+
+			it( "md: a --- horizontal rule later in the body is not treated as a marker", () => {
+				var r = fm.parse( dir & "rule.md" );
+				expect( r.data.title ).toBe( "Rule" );
+				expect( r.body ).toInclude( "after rule" );
+				expect( r.body ).toInclude( "---" );
+			} );
+
+			it( "md: missing closing marker throws ssg.FrontMatterError", () => {
+				expect( () => fm.parse( dir & "unclosed.md" ) ).toThrow( "ssg.FrontMatterError" );
+			} );
+
+			it( "md: unparseable YAML throws ssg.FrontMatterError carrying the path", () => {
+				var caught = {};
+				try {
+					fm.parse( dir & "badyaml.md" );
+				} catch ( any e ) {
+					caught = { type: e.type, detail: e.detail };
+				}
+				expect( caught.type ).toBe( "ssg.FrontMatterError" );
+				expect( caught.detail ).toInclude( "badyaml.md" );
+			} );
+
+			it( "bxm: parses a leading <!--- ---> block that yields a struct", () => {
+				var r = fm.parse( dir & "basic.bxm" );
+				expect( r.data.title ).toBe( "Page" );
+				expect( r.data.view ).toBe( "page" );
+				expect( r.body ).toInclude( "<h1>hi</h1>" );
+				expect( r.body ).notToInclude( "title:" );
+			} );
+
+			it( "bxm: a leading prose comment is left in the body with a warning", () => {
+				var r = fm.parse( dir & "prose.bxm" );
+				expect( r.data ).toBeEmpty();
+				expect( r.body ).toInclude( "<!--- Note: this page: lists things --->" );
+				expect( r.warning ).notToBeEmpty();
+				expect( r.warning ).notToInclude( char( 10 ) );
+			} );
+
+			it( "bxm: a leading comment that parses to a scalar is left in the body with a warning", () => {
+				var r = fm.parse( dir & "scalar.bxm" );
+				expect( r.data ).toBeEmpty();
+				expect( r.body ).toInclude( "<!--- just words --->" );
+				expect( r.warning ).notToBeEmpty();
+			} );
+
+			it( "bxm: missing closing ---> throws ssg.FrontMatterError", () => {
+				expect( () => fm.parse( dir & "unclosed.bxm" ) ).toThrow( "ssg.FrontMatterError" );
+			} );
+
+			it( "tags: empty tags key yields an empty array", () => {
+				var r = fm.parse( dir & "emptytags.md" );
+				expect( r.data.tags ).toBeArray();
+				expect( r.data.tags ).toHaveLength( 0 );
+			} );
+
+			it( "tags: a nested single-element array is flattened", () => {
+				var r = fm.parse( dir & "nestedtags.md" );
+				expect( r.data.tags ).toBe( [ "a", "b" ] );
+			} );
+
+			it( "handles CRLF line endings", () => {
+				var r = fm.parse( dir & "crlf.md" );
+				expect( r.data.title ).toBe( "Crlf" );
+				expect( r.body ).notToInclude( char( 13 ) );
+				expect( r.body ).toInclude( "line one" & char( 10 ) & "line two" );
+			} );
+
+			it( "handles a UTF-8 BOM before the opening marker", () => {
+				var r = fm.parse( dir & "bom.md" );
+				expect( r.data.title ).toBe( "Bom" );
+				expect( r.body ).toInclude( "body" );
+			} );
+		} );
+	}
+
+}
