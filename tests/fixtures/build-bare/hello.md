@@ -1,0 +1,3 @@
+# Hello Bare
+
+Plain *markdown*.

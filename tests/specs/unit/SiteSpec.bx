@@ -17,10 +17,22 @@ class extends="testbox.system.BaseSpec" {
 		fileWrite( errorRoot & "/broken.md", "---" & char( 10 ) & "title: Broken" & char( 10 ) & "no closing marker" & char( 10 ) );
 		fileWrite( errorRoot & "/good.md", "---" & char( 10 ) & "title: Good" & char( 10 ) & "---" & char( 10 ) & "Good body" & char( 10 ) );
 		fileWrite( errorRoot & "/prose.bxm", "<!--- just a prose comment --->" & char( 10 ) & "<p>hi</p>" & char( 10 ) );
+
+		variables.mergeRoot = expandPath( "/tests/tmp/site-merge" );
+		if ( directoryExists( mergeRoot ) ) {
+			directoryDelete( mergeRoot, true );
+		}
+		directoryCreate( mergeRoot & "/_includes/layouts", true );
+		var nl = char( 10 );
+		fileWrite( mergeRoot & "/_includes/layouts/main.bxm", "<bx:output>##renderedHtml##</bx:output>" & nl );
+		fileWrite( mergeRoot & "/_includes/feed.bxm", "<!---" & nl & "fileExt: xml" & nl & "--->" & nl & "<bx:output>##prc.content##</bx:output>" & nl );
+		fileWrite( mergeRoot & "/empty.md", "---" & nl & "view:" & nl & "title:" & nl & "---" & nl & "Body" & nl );
+		fileWrite( mergeRoot & "/feed.md", "---" & nl & "view: feed" & nl & "---" & nl & "Feed" & nl );
+		fileWrite( mergeRoot & "/own.md", "---" & nl & "view: feed" & nl & "fileExt: json" & nl & "---" & nl & "Own" & nl );
 	}
 
 	function afterAll(){
-		for ( var dir in [ root, errorRoot ] ) {
+		for ( var dir in [ root, errorRoot, mergeRoot ] ) {
 			if ( directoryExists( dir ) ) {
 				directoryDelete( dir, true );
 			}
@@ -141,6 +153,29 @@ class extends="testbox.system.BaseSpec" {
 				expect( site.warnings[ 1 ].file ).toBe( "prose.bxm" );
 				expect( site.warnings[ 1 ].message ).toInclude( "not YAML front matter" );
 				expect( byFile( site, "prose.bxm" ).content ).toInclude( "just a prose comment" );
+			} );
+
+			it( "falls back to defaults when view or title is empty in front matter", () => {
+				var site = loadSite( mergeRoot );
+				expect( site.errors ).toBeEmpty();
+				var page = byFile( site, "empty.md" );
+				expect( page.view ).toBe( "page" );
+				expect( page.title ).toBe( "" );
+			} );
+
+			it( "honours fileExt supplied by a view's front matter when the page sets none", () => {
+				var site = loadSite( mergeRoot );
+				var page = byFile( site, "feed.md" );
+				expect( page.fileExt ).toBe( "xml" );
+				expect( page.outFile ).toBe( "feed.xml" );
+				expect( page.permalink ).toBe( "/feed.xml" );
+			} );
+
+			it( "lets the page's own fileExt win over the view's", () => {
+				var site = loadSite( mergeRoot );
+				var page = byFile( site, "own.md" );
+				expect( page.fileExt ).toBe( "json" );
+				expect( page.outFile ).toBe( "own.json" );
 			} );
 		} );
 	}

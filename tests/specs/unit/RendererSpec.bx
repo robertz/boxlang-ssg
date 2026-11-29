@@ -1,20 +1,86 @@
 class extends="testbox.system.BaseSpec" {
 
+	function beforeAll(){
+		variables.helperRoot = expandPath( "/tests/tmp/render-badhelper" );
+		if ( directoryExists( helperRoot ) ) {
+			directoryDelete( helperRoot, true );
+		}
+		directoryCreate( helperRoot & "/_includes", true );
+		fileWrite( helperRoot & "/_includes/applicationHelper.bxm", "<bx:output>##noSuchHelper()##</bx:output>" & char( 10 ) );
+	}
+
+	function afterAll(){
+		if ( directoryExists( helperRoot ) ) {
+			directoryDelete( helperRoot, true );
+		}
+	}
+
+	private function newRenderer( struct config = {} ){
+		var cfg = { minify : false, tidyHtml : false };
+		cfg.append( config );
+		return new models.Renderer( expandPath( "/tests/fixtures/render-basic" ), { all : [ 1, 2 ] }, cfg );
+	}
+
 	function run(){
 		describe( "Renderer", () => {
-			beforeEach( () => {
-				variables.renderer = new models.Renderer( expandPath( "/tests/fixtures/render-basic" ), { all: [ 1, 2 ] } );
-			} );
-
 			it( "renders template, view and layout with helper functions and collections visible", () => {
-				var html = renderer.render( { inFile: "hello.bxm", title: "hi", view: "page", layout: "main", content: "" } );
+				var html = newRenderer().render( { inFile : "hello.bxm", title : "hi", view : "page", layout : "main", content : "", fileExt : "html" } );
 				expect( html ).toInclude( "<html><body>" );
 				expect( html ).toInclude( "<main>" );
 				expect( html ).toInclude( "HI 2" );
 			} );
 
 			it( "throws ssg.RenderError naming the file when a template fails", () => {
-				expect( () => renderer.render( { inFile: "broken.bxm", view: "", layout: "none" } ) ).toThrow( "ssg.RenderError" );
+				var caught = {};
+				try {
+					newRenderer().render( { inFile : "broken.bxm", view : "", layout : "none", fileExt : "html" } );
+				} catch ( any e ) {
+					caught = { type : e.type, detail : e.detail };
+				}
+				expect( caught.type ?: "" ).toBe( "ssg.RenderError" );
+				expect( caught.detail ?: "" ).toBe( "broken.bxm" );
+			} );
+
+			it( "uses prc.content as the template output for markdown documents", () => {
+				var html = newRenderer().render( { inFile : "x.md", view : "page", layout : "main", content : "<p>md</p>", fileExt : "html" } );
+				expect( html ).toInclude( "<html><body><main><p>md</p></main>" );
+			} );
+
+			it( "skips both the view and the layout when layout is none", () => {
+				var html = newRenderer().render( { inFile : "x.md", view : "page", layout : "none", content : "<p>md</p>", fileExt : "html" } );
+				expect( html ).toBe( "<p>md</p>" );
+			} );
+
+			it( "skips a missing view or layout silently", () => {
+				var html = newRenderer().render( { inFile : "x.md", view : "nope", layout : "gone", content : "<p>md</p>", fileExt : "html" } );
+				expect( html ).toBe( "<p>md</p>" );
+			} );
+
+			it( "does not change the caller's prc", () => {
+				var prc = { inFile : "hello.bxm", title : "hi", view : "page", layout : "main", content : "raw", fileExt : "html" };
+				newRenderer().render( prc );
+				expect( prc.content ).toBe( "raw" );
+			} );
+
+			it( "applies tidyHtml and minify to html output only", () => {
+				var renderer = newRenderer( { minify : true, tidyHtml : true } );
+				var page = { inFile : "x.md", view : "", layout : "none", content : "<p>a</p>" & char( 10 ) & char( 10 ) & "<p>b</p>", fileExt : "html" };
+				var html = renderer.render( page );
+				expect( html ).toInclude( "<body>" );
+				expect( html ).notToInclude( char( 10 ) & char( 10 ) );
+				page.fileExt = "xml";
+				expect( renderer.render( page ) ).toBe( "<p>a</p>" & char( 10 ) & char( 10 ) & "<p>b</p>" );
+			} );
+
+			it( "reports an applicationHelper failure as ssg.RenderError naming the helper", () => {
+				var caught = {};
+				try {
+					new models.Renderer( helperRoot, {}, { minify : false, tidyHtml : false } );
+				} catch ( any e ) {
+					caught = { type : e.type, detail : e.detail };
+				}
+				expect( caught.type ?: "" ).toBe( "ssg.RenderError" );
+				expect( caught.detail ?: "" ).toBe( "_includes/applicationHelper.bxm" );
 			} );
 		} );
 	}

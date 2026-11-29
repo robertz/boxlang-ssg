@@ -1,0 +1,123 @@
+class {
+
+	function build( required string siteRoot, required struct options ){
+		var result = { written : [], errors : [], warnings : [] };
+
+		try {
+			var config = new Config().load( siteRoot );
+		} catch ( any e ) {
+			if ( e.type != "ssg.ConfigError" ) {
+				rethrow;
+			}
+			result.errors.append( { file : "ssg-config.json", message : e.message } );
+			return result;
+		}
+
+		var site = new Site().load( config, options );
+		result.warnings.append( site.warnings, true );
+		result.errors.append( site.errors, true );
+		if ( result.errors.len() ) {
+			return result;
+		}
+
+		result.errors.append( findCollisions( site.templates ), true );
+		result.errors.append( findMissingPassthru( config ), true );
+		if ( result.errors.len() ) {
+			return result;
+		}
+
+		try {
+			var renderer = new Renderer( config.siteRoot, site.collections, config );
+		} catch ( any e ) {
+			if ( e.type != "ssg.RenderError" ) {
+				rethrow;
+			}
+			result.errors.append( { file : e.detail, message : e.message } );
+			return result;
+		}
+
+		deleteOutput( config );
+		directoryCreate( config.outputPath, true );
+		result.written.append( copyPassthru( config ), true );
+
+		for ( var prc in site.templates ) {
+			try {
+				var html = renderer.render( prc );
+			} catch ( any e ) {
+				if ( e.type != "ssg.RenderError" ) {
+					rethrow;
+				}
+				result.errors.append( { file : e.detail, message : e.message } );
+				continue;
+			}
+			var target = config.outputPath & "/" & prc.outFile;
+			directoryCreate( getDirectoryFromPath( target ), true, true );
+			fileWrite( target, html, "utf-8" );
+			result.written.append( prc.outFile );
+		}
+
+		return result;
+	}
+
+	function clean( required string siteRoot ){
+		deleteOutput( new Config().load( siteRoot ) );
+	}
+
+	private function deleteOutput( required struct config ){
+		if ( directoryExists( config.outputPath ) ) {
+			directoryDelete( config.outputPath, true );
+		}
+	}
+
+	private function findCollisions( required array templates ){
+		var errors = [];
+		var owners = {};
+		for ( var prc in templates ) {
+			var key = lCase( prc.outFile );
+			if ( owners.keyExists( key ) ) {
+				errors.append( {
+					file    : prc.inFile,
+					message : "#owners[ key ].inFile# and #prc.inFile# both write #prc.outFile#"
+				} );
+				continue;
+			}
+			owners[ key ] = prc;
+		}
+		return errors;
+	}
+
+	private function passthruEntries( required struct config ){
+		return config.passthru.map( ( entry ) => entry.replace( "\", "/", "all" ).reReplace( "^(\./)+", "" ).reReplace( "/+$", "" ) );
+	}
+
+	private function findMissingPassthru( required struct config ){
+		var errors = [];
+		for ( var entry in passthruEntries( config ) ) {
+			var source = config.siteRoot & "/" & entry;
+			if ( !len( entry ) || !( fileExists( source ) || directoryExists( source ) ) ) {
+				errors.append( { file : "ssg-config.json", message : "passthru entry ""#entry#"" does not exist" } );
+			}
+		}
+		return errors;
+	}
+
+	private function copyPassthru( required struct config ){
+		var copied = [];
+		for ( var entry in passthruEntries( config ) ) {
+			var source = config.siteRoot & "/" & entry;
+			var target = config.outputPath & "/" & entry;
+			if ( fileExists( source ) ) {
+				directoryCreate( getDirectoryFromPath( target ), true, true );
+				fileCopy( source, target );
+				copied.append( entry );
+				continue;
+			}
+			directoryCopy( source, target, true );
+			for ( var path in directoryList( target, true, "path", "", "", "file" ) ) {
+				copied.append( entry & "/" & path.replace( "\", "/", "all" ).mid( len( target ) + 2, len( path ) ) );
+			}
+		}
+		return copied;
+	}
+
+}

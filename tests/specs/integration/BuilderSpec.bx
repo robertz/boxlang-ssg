@@ -1,0 +1,190 @@
+class extends="testbox.system.BaseSpec" {
+
+	function beforeAll(){
+		variables.tmpRoot = expandPath( "/tests/tmp" );
+		variables.copies  = [];
+	}
+
+	function afterAll(){
+		for ( var dir in variables.copies ) {
+			if ( directoryExists( dir ) ) {
+				directoryDelete( dir, true );
+			}
+		}
+	}
+
+	private function copyFixture( required string fixture, string name = "" ){
+		var target = variables.tmpRoot & "/" & ( len( name ) ? name : fixture );
+		if ( directoryExists( target ) ) {
+			directoryDelete( target, true );
+		}
+		directoryCreate( target, true );
+		directoryCopy( expandPath( "/tests/fixtures/" & fixture ), target, true );
+		variables.copies.append( target );
+		return target;
+	}
+
+	private function build( required string siteRoot ){
+		return new models.Builder().build( siteRoot, { source : "", verbose : false, drafts : false, port : 8080 } );
+	}
+
+	private function read( required string siteRoot, required string path ){
+		return fileRead( siteRoot & "/_site/" & path, "utf-8" );
+	}
+
+	function run(){
+		describe( "Builder.build", () => {
+			it( "builds build-basic into folder-style output", () => {
+				var root   = copyFixture( "build-basic" );
+				var result = build( root );
+				expect( result.errors ).toBeEmpty();
+				for ( var path in [ "index.html", "about/index.html", "posts/first/index.html", "404.html", "feed.xml", "assets/site.css" ] ) {
+					expect( result.written ).toInclude( path );
+					expect( fileExists( root & "/_site/" & path ) ).toBeTrue( path );
+				}
+				var about = read( root, "about/index.html" );
+				expect( about ).toInclude( "<html>" );
+				expect( about ).toInclude( "<title>About - Basic Site</title>" );
+				expect( about ).toMatch( "<main class=""view-page"">\s*<p>ABOUT US 1</p>\s*</main>" );
+				expect( read( root, "posts/first/index.html" ) ).toInclude( "<article class=""view-post""><p>First body</p>" );
+				expect( read( root, "index.html" ) ).toInclude( "Welcome</h1>" );
+				expect( read( root, "assets/site.css" ) ).toInclude( "color: black" );
+			} );
+
+			it( "404.md with layout: none is written without the layout", () => {
+				var root   = copyFixture( "build-basic" );
+				var result = build( root );
+				expect( result.errors ).toBeEmpty();
+				var notFound = read( root, "404.html" );
+				expect( notFound ).toInclude( "Page not found" );
+				expect( notFound ).notToInclude( "<html>" );
+				expect( notFound ).notToInclude( "view-page" );
+			} );
+
+			it( "does not write a page that fails to render, reports it, and still writes the others", () => {
+				var root   = copyFixture( "build-broken-page" );
+				var result = build( root );
+				expect( result.errors.len() ).toBe( 1 );
+				expect( result.errors[ 1 ].file ).toBe( "bad.bxm" );
+				expect( result.errors[ 1 ].message ).toInclude( "noSuchFunction" );
+				expect( fileExists( root & "/_site/good/index.html" ) ).toBeTrue();
+				expect( fileExists( root & "/_site/bad/index.html" ) ).toBeFalse();
+				expect( result.written ).toBe( [ "good/index.html" ] );
+			} );
+
+			it( "applies minify and tidyHtml when configured", () => {
+				var root = copyFixture( "build-basic" );
+				fileWrite( root & "/gaps.bxm", "<!---" & char( 10 ) & "layout: none" & char( 10 ) & "--->" & char( 10 ) & "<p>a</p>" & char( 10 ) & char( 10 ) & "   " & char( 10 ) & "<p>b</p>" & char( 10 ) );
+				var keptGap = "<rss>" & char( 10 ) & char( 10 ) & "<item/>";
+
+				fileWrite( root & "/ssg-config.json", "{ ""passthru"": [ ""assets"" ], ""minify"": true }" );
+				var result = build( root );
+				expect( result.errors ).toBeEmpty();
+				var gaps = read( root, "gaps/index.html" );
+				expect( gaps ).toBe( "<p>a</p>" & char( 10 ) & "<p>b</p>" & char( 10 ) );
+				expect( read( root, "404.html" ) ).notToInclude( "<html>" );
+				expect( read( root, "feed.xml" ) ).toInclude( keptGap );
+
+				fileWrite( root & "/ssg-config.json", "{ ""passthru"": [ ""assets"" ], ""tidyHtml"": true }" );
+				result = build( root );
+				expect( result.errors ).toBeEmpty();
+				var notFound = read( root, "404.html" );
+				expect( notFound ).toInclude( "<html>" );
+				expect( notFound ).toInclude( "<body>" );
+				var feed = read( root, "feed.xml" );
+				expect( feed ).toInclude( keptGap );
+				expect( feed ).notToInclude( "<html>" );
+			} );
+
+			it( "fails with both file names when two documents resolve to the same output file", () => {
+				var root = copyFixture( "build-collision" );
+				directoryCreate( root & "/_site", true );
+				fileWrite( root & "/_site/keep.txt", "keep" );
+				var result = build( root );
+				expect( result.errors.len() ).toBe( 2 );
+				var messages = result.errors.map( ( err ) => err.message ).toList( " | " );
+				expect( messages ).toInclude( "about.md" );
+				expect( messages ).toInclude( "about/index.md" );
+				expect( messages ).toInclude( "dup.md" );
+				expect( messages ).toInclude( "upper.md" );
+				expect( result.written ).toBeEmpty();
+				expect( fileExists( root & "/_site/keep.txt" ) ).toBeTrue();
+				expect( directoryList( root & "/_site", true, "name" ) ).toBe( [ "keep.txt" ] );
+			} );
+
+			it( "builds a site whose folder path contains a space", () => {
+				var root   = copyFixture( "build-basic", "my site" );
+				var result = build( root );
+				expect( result.errors ).toBeEmpty();
+				expect( read( root, "about/index.html" ) ).toInclude( "ABOUT US" );
+				expect( fileExists( root & "/_site/assets/site.css" ) ).toBeTrue();
+			} );
+
+			it( "fails naming the entry when a passthru path does not exist", () => {
+				var root   = copyFixture( "build-missing-passthru" );
+				var result = build( root );
+				expect( result.errors.len() ).toBe( 1 );
+				expect( result.errors[ 1 ].file ).toBe( "ssg-config.json" );
+				expect( result.errors[ 1 ].message ).toInclude( "static" );
+				expect( result.written ).toBeEmpty();
+				expect( directoryExists( root & "/_site" ) ).toBeFalse();
+			} );
+
+			it( "builds a bare site with no _includes, _data or config", () => {
+				var root   = copyFixture( "build-bare" );
+				var result = build( root );
+				expect( result.errors ).toBeEmpty();
+				expect( result.written ).toBe( [ "hello/index.html" ] );
+				var hello = read( root, "hello/index.html" );
+				expect( hello ).toInclude( "Hello Bare</h1>" );
+				expect( hello ).toInclude( "<em>markdown</em>" );
+			} );
+
+			it( "a config error is returned in errors and the output directory is left untouched", () => {
+				var root = copyFixture( "build-basic" );
+				directoryCreate( root & "/_site", true );
+				fileWrite( root & "/_site/keep.txt", "keep" );
+				fileWrite( root & "/ssg-config.json", "{ not json" );
+				var result = build( root );
+				expect( result.errors.len() ).toBe( 1 );
+				expect( result.errors[ 1 ].file ).toBe( "ssg-config.json" );
+				expect( result.errors[ 1 ].message ).toInclude( "not valid JSON" );
+				expect( result.written ).toBeEmpty();
+				expect( fileRead( root & "/_site/keep.txt" ) ).toBe( "keep" );
+			} );
+
+			it( "reports a failing applicationHelper.bxm in errors without writing anything", () => {
+				var root = copyFixture( "build-bare", "build-badhelper" );
+				directoryCreate( root & "/_includes", true );
+				fileWrite( root & "/_includes/applicationHelper.bxm", "<bx:output>##noSuchHelper()##</bx:output>" );
+				var result = build( root );
+				expect( result.errors.len() ).toBe( 1 );
+				expect( result.errors[ 1 ].file ).toBe( "_includes/applicationHelper.bxm" );
+				expect( result.written ).toBeEmpty();
+				expect( directoryExists( root & "/_site" ) ).toBeFalse();
+			} );
+
+			it( "returns front matter errors and writes nothing", () => {
+				var root = copyFixture( "build-bare", "build-badfrontmatter" );
+				fileWrite( root & "/broken.md", "---" & char( 10 ) & "title: x" & char( 10 ) );
+				var result = build( root );
+				expect( result.errors.len() ).toBe( 1 );
+				expect( result.errors[ 1 ].file ).toBe( "broken.md" );
+				expect( result.written ).toBeEmpty();
+				expect( directoryExists( root & "/_site" ) ).toBeFalse();
+			} );
+		} );
+
+		describe( "Builder.clean", () => {
+			it( "clean removes the output directory", () => {
+				var root = copyFixture( "build-bare", "build-clean" );
+				build( root );
+				expect( directoryExists( root & "/_site" ) ).toBeTrue();
+				new models.Builder().clean( root );
+				expect( directoryExists( root & "/_site" ) ).toBeFalse();
+				expect( fileExists( root & "/hello.md" ) ).toBeTrue();
+			} );
+		} );
+	}
+
+}

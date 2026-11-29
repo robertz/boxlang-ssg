@@ -9,36 +9,51 @@
  */
 class {
 
-	function init( required string siteRoot, required struct collections ){
+	function init( required string siteRoot, required struct collections, required struct config ){
 		variables.siteRoot    = siteRoot;
 		variables.collections = collections;
+		variables.config      = config;
 
 		var appMappings = duplicate( getApplicationMetadata().mappings ?: {} );
 		appMappings[ "/__ssg_site" ] = siteRoot;
 		bx:application action="update" mappings=appMappings;
 
 		if ( fileExists( siteRoot & "/_includes/applicationHelper.bxm" ) ) {
-			include "/__ssg_site/_includes/applicationHelper.bxm";
+			try {
+				include "/__ssg_site/_includes/applicationHelper.bxm";
+			} catch ( any e ) {
+				throw( type = "ssg.RenderError", message = e.message, detail = "_includes/applicationHelper.bxm" );
+			}
 		}
 		return this;
 	}
 
 	function render( required struct prc ){
+		// Templates read and write `prc`; a shallow copy keeps the view's prc.content out of the caller's struct.
+		arguments.prc = structCopy( prc );
+
 		var renderedHtml = "";
-		var hasView      = len( prc.view ?: "" ) && fileExists( variables.siteRoot & "/_includes/" & prc.view & ".bxm" );
-		var hasLayout    = len( prc.layout ?: "" ) && prc.layout != "none";
+		var useIncludes  = len( prc.layout ?: "" ) && prc.layout != "none";
+		var hasView      = useIncludes && len( prc.view ?: "" ) && fileExists( variables.siteRoot & "/_includes/" & prc.view & ".bxm" );
+		var hasLayout    = useIncludes && fileExists( variables.siteRoot & "/_includes/layouts/" & prc.layout & ".bxm" );
+		var isMarkup     = prc.inFile.lCase().endsWith( ".bxm" );
 
 		try {
-			if ( hasView ) {
+			if ( isMarkup && hasView ) {
 				bx:savecontent variable="prc.content" {
 					include "/__ssg_site/#prc.inFile#";
 				}
-				bx:savecontent variable="renderedHtml" {
-					include "/__ssg_site/_includes/#prc.view#.bxm";
-				}
-			} else {
+			} else if ( isMarkup ) {
 				bx:savecontent variable="renderedHtml" {
 					include "/__ssg_site/#prc.inFile#";
+				}
+			} else {
+				renderedHtml = prc.content ?: "";
+			}
+
+			if ( hasView ) {
+				bx:savecontent variable="renderedHtml" {
+					include "/__ssg_site/_includes/#prc.view#.bxm";
 				}
 			}
 
@@ -47,11 +62,21 @@ class {
 					include "/__ssg_site/_includes/layouts/#prc.layout#.bxm";
 				}
 			}
+
+			var html = trim( renderedHtml );
+			if ( ( prc.fileExt ?: "html" ) == "html" ) {
+				if ( variables.config.tidyHtml ?: false ) {
+					html = htmlParse( html ).html();
+				}
+				if ( variables.config.minify ?: false ) {
+					html = html.listToArray( char( 10 ) ).filter( ( line ) => len( trim( line ) ) > 0 ).toList( char( 10 ) ) & char( 10 );
+				}
+			}
 		} catch ( any e ) {
 			throw( type = "ssg.RenderError", message = e.message, detail = prc.inFile );
 		}
 
-		return trim( renderedHtml );
+		return html;
 	}
 
 }

@@ -1,0 +1,7 @@
+<bx:output><!DOCTYPE html>
+<html>
+	<head><title>#prc.title# - #collections.global.site.name#</title></head>
+
+
+	<body>#renderedHtml#</body>
+</html></bx:output>
