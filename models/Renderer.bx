@@ -1,0 +1,57 @@
+/**
+ * Site templates are included through the application mapping /__ssg_site, added with
+ * bx:application action="update" on top of the existing mappings. Verified on BoxLang 1.19.0
+ * under both the TestBox runner and `boxlang module:ssg`. Re-declaring the application with
+ * name="..." also resolves includes, but it replaces every existing mapping (/testbox, /models,
+ * /tests in the runner), so it is not used.
+ * applicationHelper.bxm is included inside this instance so its functions land in this
+ * instance's variables scope, where templates included from render() can call them.
+ */
+class {
+
+	function init( required string siteRoot, required struct collections ){
+		variables.siteRoot    = siteRoot;
+		variables.collections = collections;
+
+		var appMappings = duplicate( getApplicationMetadata().mappings ?: {} );
+		appMappings[ "/__ssg_site" ] = siteRoot;
+		bx:application action="update" mappings=appMappings;
+
+		if ( fileExists( siteRoot & "/_includes/applicationHelper.bxm" ) ) {
+			include "/__ssg_site/_includes/applicationHelper.bxm";
+		}
+		return this;
+	}
+
+	function render( required struct prc ){
+		var renderedHtml = "";
+		var hasView      = len( prc.view ?: "" ) && fileExists( variables.siteRoot & "/_includes/" & prc.view & ".bxm" );
+		var hasLayout    = len( prc.layout ?: "" ) && prc.layout != "none";
+
+		try {
+			if ( hasView ) {
+				bx:savecontent variable="prc.content" {
+					include "/__ssg_site/#prc.inFile#";
+				}
+				bx:savecontent variable="renderedHtml" {
+					include "/__ssg_site/_includes/#prc.view#.bxm";
+				}
+			} else {
+				bx:savecontent variable="renderedHtml" {
+					include "/__ssg_site/#prc.inFile#";
+				}
+			}
+
+			if ( hasLayout ) {
+				bx:savecontent variable="renderedHtml" {
+					include "/__ssg_site/_includes/layouts/#prc.layout#.bxm";
+				}
+			}
+		} catch ( any e ) {
+			throw( type = "ssg.RenderError", message = e.message, detail = prc.inFile );
+		}
+
+		return trim( renderedHtml );
+	}
+
+}

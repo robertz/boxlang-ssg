@@ -1,0 +1,12 @@
+class {
+
+	this.name = "boxlang-ssg-tests";
+
+	variables.repoRoot = getDirectoryFromPath( getCurrentTemplatePath() );
+
+	this.mappings = {
+		"/models" : variables.repoRoot & "models",
+		"/tests"  : variables.repoRoot & "tests"
+	};
+
+}

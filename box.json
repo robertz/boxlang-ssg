@@ -1,0 +1,25 @@
+{
+    "name":"BoxLang SSG",
+    "slug":"boxlang-ssg",
+    "version":"1.0.0",
+    "type":"boxlang-modules",
+    "shortDescription":"A static site generator for BoxLang, run from any site folder",
+    "boxlang":{
+        "moduleName":"ssg",
+        "minimumVersion":"1.19.0"
+    },
+    "dependencies":{},
+    "devDependencies":{
+        "testbox":"^7.2.2+23"
+    },
+    "installPaths":{
+        "testbox":"testbox/"
+    },
+    "ignore":[
+        "**/.*",
+        "tests",
+        "testbox",
+        "boxlang_modules",
+        "docs"
+    ]
+}

@@ -1,0 +1,20 @@
+class {
+
+	this.title       = "BoxLang SSG";
+	this.author      = "Robert Zehnder";
+	this.description = "A static site generator for BoxLang";
+	this.mapping     = "ssg";
+	this.enabled     = true;
+
+	function configure(){
+	}
+
+	function main( args = [] ){
+		var exitCode = new models.Cli().run( args );
+		if ( exitCode != 0 ) {
+			CLIExit( exitCode );
+		}
+		return exitCode;
+	}
+
+}

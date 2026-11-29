@@ -1,0 +1,27 @@
+class {
+
+	function run( required array args ){
+		if ( !args.len() ) {
+			printUsage();
+			return 1;
+		}
+
+		switch ( args[ 1 ] ) {
+			case "help":
+				printUsage();
+				return 0;
+			default:
+				println( "Unknown command: " & args[ 1 ] );
+				printUsage();
+				return 1;
+		}
+	}
+
+	private function printUsage(){
+		println( "Usage: boxlang module:ssg <command> [options]" );
+		println( "" );
+		println( "Commands:" );
+		println( "  help    Show this message" );
+	}
+
+}

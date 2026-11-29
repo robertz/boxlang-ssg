@@ -1,0 +1,3 @@
+<bx:script>
+function shout( s ){ return uCase( s ); }
+</bx:script>

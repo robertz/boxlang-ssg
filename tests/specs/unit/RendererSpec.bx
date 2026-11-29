@@ -1,0 +1,22 @@
+class extends="testbox.system.BaseSpec" {
+
+	function run(){
+		describe( "Renderer", () => {
+			beforeEach( () => {
+				variables.renderer = new models.Renderer( expandPath( "/tests/fixtures/render-basic" ), { all: [ 1, 2 ] } );
+			} );
+
+			it( "renders template, view and layout with helper functions and collections visible", () => {
+				var html = renderer.render( { inFile: "hello.bxm", title: "hi", view: "page", layout: "main", content: "" } );
+				expect( html ).toInclude( "<html><body>" );
+				expect( html ).toInclude( "<main>" );
+				expect( html ).toInclude( "HI 2" );
+			} );
+
+			it( "throws ssg.RenderError naming the file when a template fails", () => {
+				expect( () => renderer.render( { inFile: "broken.bxm", view: "", layout: "none" } ) ).toThrow( "ssg.RenderError" );
+			} );
+		} );
+	}
+
+}
