@@ -13,6 +13,18 @@ class {
 		}
 
 		try {
+			return dispatch( args );
+		} catch ( any e ) {
+			if ( e.type.startsWith( "ssg." ) ) {
+				rethrow;
+			}
+			out( "Error: " & e.message );
+			return 2;
+		}
+	}
+
+	private function dispatch( required array args ){
+		try {
 			var parsed = parse( args );
 		} catch ( any e ) {
 			if ( e.type != "ssg.UsageError" ) {
@@ -32,8 +44,7 @@ class {
 			case "build":
 				return runBuild( parsed );
 			case "serve":
-				out( "serve is not implemented yet" );
-				return 1;
+				return runServe( parsed );
 			case "list":
 				return runList( parsed );
 			case "clean":
@@ -147,10 +158,7 @@ class {
 	}
 
 	private function runBuild( required struct parsed ){
-		var missing = missingDependencies();
-		if ( missing.len() ) {
-			out( "Missing required BoxLang modules: " & missing.toList( ", " ) );
-			out( "Install them with: install-bx-module " & missing.toList( " " ) );
+		if ( !dependenciesPresent() ) {
 			return 2;
 		}
 
@@ -177,6 +185,30 @@ class {
 		}
 		out( "Built #result.written.len()# files in #getTickCount() - started# ms" );
 		return 0;
+	}
+
+	private function runServe( required struct parsed ){
+		if ( !dependenciesPresent() ) {
+			return 2;
+		}
+
+		var siteRoot = resolveSiteRoot( parsed.options );
+		if ( !directoryExists( siteRoot ) ) {
+			out( "Source directory does not exist: " & siteRoot );
+			return 1;
+		}
+
+		return new Server().serve( siteRoot, parsed.options );
+	}
+
+	private function dependenciesPresent(){
+		var missing = missingDependencies();
+		if ( missing.len() ) {
+			out( "Missing required BoxLang modules: " & missing.toList( ", " ) );
+			out( "Install them with: install-bx-module " & missing.toList( " " ) );
+			return false;
+		}
+		return true;
 	}
 
 	private function runList( required struct parsed ){

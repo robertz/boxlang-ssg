@@ -210,6 +210,23 @@ class extends="testbox.system.BaseSpec" {
 				expect( directoryExists( root & "/_site" ) ).toBeFalse();
 			} );
 
+			it( "run serve: returns 2 and prints the install command when a dependency is missing", () => {
+				var root = copyFixture( "build-basic", "missing-dep-serve" );
+				var cli  = newCli();
+				cli.$( "missingDependencies", [ "bx-jsoup" ] );
+				expect( cli.run( [ "serve", "--source", root ] ) ).toBe( 2 );
+				expect( output( cli ).toList( char( 10 ) ) ).toInclude( "install-bx-module bx-jsoup" );
+				expect( directoryExists( root & "/_site" ) ).toBeFalse();
+			} );
+
+			it( "run: an unexpected exception prints one 'Error: <message>' line and returns 2", () => {
+				var root = copyFixture( "build-basic", "unexpected" );
+				var cli  = newCli();
+				cli.$( method = "missingDependencies", throwException = true, throwType = "java.lang.IllegalStateException", throwMessage = "something broke" );
+				expect( cli.run( [ "build", "--source", root ] ) ).toBe( 2 );
+				expect( output( cli ) ).toBe( [ "Error: something broke" ] );
+			} );
+
 			it( "missingDependencies: reports nothing when every required function exists", () => {
 				expect( new models.Cli().missingDependencies() ).toBeEmpty();
 			} );
