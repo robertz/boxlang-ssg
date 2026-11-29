@@ -13,6 +13,7 @@ class {
 		variables.siteRoot    = siteRoot;
 		variables.collections = collections;
 		variables.config      = config;
+		variables.modelsDir   = getDirectoryFromPath( getCurrentTemplatePath() ).replace( "\", "/", "all" );
 
 		var appMappings = duplicate( getApplicationMetadata().mappings ?: {} );
 		appMappings[ "/__ssg_site" ] = siteRoot;
@@ -22,7 +23,8 @@ class {
 			try {
 				include "/__ssg_site/_includes/applicationHelper.bxm";
 			} catch ( any e ) {
-				throw( type = "ssg.RenderError", message = e.message, detail = "_includes/applicationHelper.bxm" );
+				var failure = describeFailure( e, "_includes/applicationHelper.bxm" );
+				throw( type = "ssg.RenderError", message = failure.message, detail = failure.file );
 			}
 		}
 
@@ -84,10 +86,37 @@ class {
 				}
 			}
 		} catch ( any e ) {
-			throw( type = "ssg.RenderError", message = e.message, detail = prc.inFile );
+			var failure = describeFailure( e, prc.inFile );
+			throw( type = "ssg.RenderError", message = failure.message, detail = failure.file );
 		}
 
 		return html;
+	}
+
+	/**
+	 * tagContext lists frames innermost first, with absolute filesystem paths. The first frame inside the
+	 * site root is the file that failed. Compile errors already carry "Line: N Col: N" in their message.
+	 */
+	function describeFailure( required any exception, required string fallback ){
+		var message   = exception.message ?: "";
+		var siteDir   = variables.siteRoot.replace( "\", "/", "all" );
+		var canonical = createObject( "java", "java.io.File" ).init( siteDir ).getCanonicalPath().replace( "\", "/", "all" );
+		var roots     = canonical == siteDir ? [ siteDir ] : [ siteDir, canonical ];
+		for ( var frame in ( exception.tagContext ?: [] ) ) {
+			var template = ( frame.template ?: "" ).replace( "\", "/", "all" );
+			for ( var root in roots ) {
+				if ( !template.startsWith( root & "/" ) || template.startsWith( variables.modelsDir ) ) {
+					continue;
+				}
+				var line        = val( frame.line ?: 0 );
+				var hasPosition = message.reFindNoCase( "\bLine: \d+" ) > 0;
+				return {
+					file    : template.mid( len( root ) + 2, len( template ) ),
+					message : message & ( line > 0 && !hasPosition ? " (line #line#)" : "" )
+				};
+			}
+		}
+		return { file : fallback, message : message };
 	}
 
 }

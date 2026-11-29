@@ -40,6 +40,7 @@ class {
 		directoryCreate( config.outputPath, true );
 		result.written.append( copyPassthru( config ), true );
 
+		var reported = {};
 		for ( var prc in site.templates ) {
 			try {
 				var html = renderer.render( prc );
@@ -47,7 +48,11 @@ class {
 				if ( e.type != "ssg.RenderError" ) {
 					rethrow;
 				}
-				result.errors.append( { file : e.detail, message : e.message } );
+				var key = e.detail & "|" & e.message;
+				if ( !reported.keyExists( key ) ) {
+					reported[ key ] = true;
+					result.errors.append( { file : e.detail, message : ( e.detail == prc.inFile ? "" : "while rendering #prc.inFile#: " ) & e.message } );
+				}
 				continue;
 			}
 			var target = config.outputPath & "/" & prc.outFile;

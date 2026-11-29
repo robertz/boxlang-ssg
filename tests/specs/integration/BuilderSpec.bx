@@ -95,8 +95,40 @@ class extends="testbox.system.BaseSpec" {
 				expect( result.errors.len() ).toBe( 1 );
 				expect( result.errors[ 1 ].file ).toBe( "bad.bxm" );
 				expect( result.errors[ 1 ].message ).toInclude( "noSuchFunction" );
+				expect( result.errors[ 1 ].message ).toMatch( " \(line 1\)$" );
+				expect( result.errors[ 1 ].message ).notToInclude( "while rendering" );
 				expect( fileExists( root & "/_site/good/index.html" ) ).toBeTrue();
 				expect( fileExists( root & "/_site/bad/index.html" ) ).toBeFalse();
+				expect( result.written ).toBe( [ "good/index.html" ] );
+			} );
+
+			it( "reports a broken layout used by three pages once, naming the layout, its line and the first page", () => {
+				var root   = copyFixture( "build-broken-layout" );
+				var result = build( root );
+				expect( result.errors.len() ).toBe( 1 );
+				expect( result.errors[ 1 ].file ).toBe( "_includes/layouts/broken.bxm" );
+				expect( result.errors[ 1 ].message ).toInclude( "noSuchLayoutFunction" );
+				expect( result.errors[ 1 ].message ).toMatch( "^while rendering [abc]\.md: .* \(line 3\)$" );
+				for ( var page in [ "a", "b", "c" ] ) {
+					expect( fileExists( root & "/_site/#page#/index.html" ) ).toBeFalse( page );
+				}
+				expect( result.written ).toBe( [ "good/index.html" ] );
+				expect( new models.Builder().problemLines( result.errors )[ 1 ] ).toMatch( "^_includes/layouts/broken\.bxm: while rendering [abc]\.md: " );
+			} );
+
+			it( "reports a broken view once per build and writes none of the pages using it", () => {
+				var root = copyFixture( "build-broken-layout", "build-broken-view" );
+				for ( var page in [ "a", "b", "c" ] ) {
+					fileDelete( root & "/#page#.md" );
+				}
+				fileWrite( root & "/v1.md", "---" & char( 10 ) & "view: badview" & char( 10 ) & "---" & char( 10 ) & "one" & char( 10 ) );
+				fileWrite( root & "/v2.md", "---" & char( 10 ) & "view: badview" & char( 10 ) & "---" & char( 10 ) & "two" & char( 10 ) );
+				var result = build( root );
+				expect( result.errors.len() ).toBe( 1 );
+				expect( result.errors[ 1 ].file ).toBe( "_includes/badview.bxm" );
+				expect( result.errors[ 1 ].message ).toMatch( "^while rendering v[12]\.md: .*noSuchViewFunction.* \(line 2\)$" );
+				expect( fileExists( root & "/_site/v1/index.html" ) ).toBeFalse();
+				expect( fileExists( root & "/_site/v2/index.html" ) ).toBeFalse();
 				expect( result.written ).toBe( [ "good/index.html" ] );
 			} );
 

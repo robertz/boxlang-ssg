@@ -1,0 +1,5 @@
+<html>
+<body>
+<bx:output>#noSuchLayoutFunction()#</bx:output>
+</body>
+</html>
