@@ -1,0 +1,135 @@
+class {
+
+	function expand( required struct prc, required struct collections ){
+		var settings = prc.pagination;
+		if ( !isStruct( settings ) || !settings.keyExists( "data" ) ) {
+			fail( "pagination must be a struct with a data key" );
+		}
+		var size = settings.size ?: 1;
+		if ( !isValid( "integer", size ) || size < 1 ) {
+			fail( "pagination.size must be a whole number of at least 1" );
+		}
+		var alias = settings.alias ?: "pagedData";
+		if ( !isSimpleValue( alias ) || !len( trim( alias ) ) ) {
+			fail( "pagination.alias must be a non-empty string" );
+		}
+
+		var source = resolveSource( settings.data, collections );
+		var items  = isStruct( source ) ? sortedKeys( source ) : source;
+		var chunks = chunk( items, size );
+		var links  = [];
+		for ( var i = 1; i <= chunks.len(); i++ ) {
+			links.append( new Permalinks().fromPermalink( pagePermalink( prc.permalink, i, size, alias, chunks[ i ] ), prc.fileExt ) );
+		}
+		var hrefs = links.map( ( link ) => link.permalink );
+
+		var pages = [];
+		for ( var i = 1; i <= chunks.len(); i++ ) {
+			var pagePrc = duplicate( prc );
+			pagePrc[ alias ] = chunks[ i ];
+			if ( isStruct( source ) && size == 1 ) {
+				var keyed = source[ chunks[ i ] ] ?: "";
+				if ( isStruct( keyed ) ) {
+					pagePrc.append( duplicate( keyed ) );
+				}
+			}
+			pagePrc.append( links[ i ] );
+			pagePrc[ "paginationInfo" ] = navigation( hrefs, i, size, items.len() );
+			pages.append( pagePrc );
+		}
+		return pages;
+	}
+
+	function resolveData( required any dataRef, required struct collections ){
+		var source = resolveSource( dataRef, collections );
+		return isStruct( source ) ? sortedKeys( source ) : source;
+	}
+
+	private function resolveSource( required any dataRef, required struct collections ){
+		if ( isArray( dataRef ) || isStruct( dataRef ) ) {
+			return dataRef;
+		}
+		if ( !isSimpleValue( dataRef ) || compareNoCase( left( dataRef, 12 ), "collections." ) != 0 ) {
+			fail( "pagination.data must be a path starting with collections. (got [#isSimpleValue( dataRef ) ? dataRef : "complex value"#])" );
+		}
+		var target = collections;
+		for ( var key in dataRef.listToArray( "." ).slice( 2 ) ) {
+			if ( !isStruct( target ) || !target.keyExists( key ) ) {
+				fail( "pagination.data [#dataRef#] does not exist: no key [#key#]" );
+			}
+			target = target[ key ];
+		}
+		if ( !isArray( target ) && !isStruct( target ) ) {
+			fail( "pagination.data [#dataRef#] is not an array or struct" );
+		}
+		return target;
+	}
+
+	private function pagePermalink(
+		required string base,
+		required numeric pageNumber,
+		required numeric size,
+		required string alias,
+		required any pageValue
+	){
+		var aliasToken = "{{" & alias & "}}";
+		var link       = base;
+		if ( size == 1 && isSimpleValue( pageValue ) ) {
+			link = link.replaceNoCase( aliasToken, slugify( pageValue ), "all" );
+		}
+		if ( link.findNoCase( aliasToken ) ) {
+			fail( "permalink placeholder #aliasToken# can only be filled when size is 1 and each item is a simple value" );
+		}
+		link = link.replaceNoCase( "{{page}}", pageNumber, "all" ).replaceNoCase( "{{pageNumber}}", pageNumber, "all" );
+		if ( link != base || pageNumber == 1 ) {
+			return link;
+		}
+		var folder = base.reReplaceNoCase( "/index\.html$", "/" );
+		if ( right( folder, 1 ) != "/" ) {
+			fail( "permalink [#base#] must end with / or contain {{page}} to produce more than one page" );
+		}
+		return folder & "page/" & pageNumber & "/";
+	}
+
+	private function navigation( required array hrefs, required numeric pageNumber, required numeric size, required numeric totalItems ){
+		var totalPages = hrefs.len();
+		var pageList   = [];
+		for ( var p = 1; p <= totalPages; p++ ) {
+			pageList.append( { "number" : p, "href" : hrefs[ p ], "current" : p == pageNumber } );
+		}
+		return {
+			"pageNumber" : pageNumber,
+			"pageSize"   : size,
+			"totalPages" : totalPages,
+			"totalItems" : totalItems,
+			"href"       : {
+				"current"  : hrefs[ pageNumber ],
+				"previous" : pageNumber > 1 ? hrefs[ pageNumber - 1 ] : "",
+				"next"     : pageNumber < totalPages ? hrefs[ pageNumber + 1 ] : "",
+				"first"    : hrefs[ 1 ],
+				"last"     : hrefs[ totalPages ]
+			},
+			"pages" : pageList
+		};
+	}
+
+	private function chunk( required array items, required numeric size ){
+		if ( size == 1 ) {
+			return duplicate( items, false );
+		}
+		var chunks = [];
+		for ( var i = 1; i <= items.len(); i += size ) {
+			chunks.append( items.slice( i, min( size, items.len() - i + 1 ) ) );
+		}
+		return chunks;
+	}
+
+	private function sortedKeys( required struct source ){
+		return source.keyArray().sort( "textnocase" );
+	}
+
+	private function fail( required string message ){
+		throw( type = "ssg.PaginationError", message = message );
+	}
+
+}

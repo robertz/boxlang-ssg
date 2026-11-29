@@ -1,0 +1,8 @@
+<!---
+title: Tags
+permalink: /tag/{{tag}}/
+pagination:
+  alias: tag
+  data: collections.tags
+--->
+<p>tag</p>

@@ -2,3 +2,7 @@
 .netlify
 _site
 .DS_Store
+testbox/
+boxlang_modules/
+tests/tmp/
+tests/results/

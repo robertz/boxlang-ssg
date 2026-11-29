@@ -1,0 +1,66 @@
+class extends="testbox.system.BaseSpec" {
+
+	function run(){
+		describe( "Permalinks.resolve", () => {
+			beforeEach( () => {
+				variables.pl = new models.Permalinks();
+			} );
+
+			var rows = [
+				{ inFile: "about.md", meta: {}, permalink: "/about/", outFile: "about/index.html", fileExt: "html" },
+				{ inFile: "index.bxm", meta: {}, permalink: "/", outFile: "index.html", fileExt: "html" },
+				{ inFile: "docs/index.md", meta: {}, permalink: "/docs/", outFile: "docs/index.html", fileExt: "html" },
+				{ inFile: "posts/my-file.md", meta: { type: "post" }, permalink: "/posts/my-file/", outFile: "posts/my-file/index.html", fileExt: "html" },
+				{ inFile: "posts/my-file.md", meta: { type: "post", slug: "nice" }, permalink: "/posts/nice/", outFile: "posts/nice/index.html", fileExt: "html" },
+				{ inFile: "404.md", meta: {}, permalink: "/404.html", outFile: "404.html", fileExt: "html" },
+				{ inFile: "docs/404.md", meta: {}, permalink: "/docs/404/", outFile: "docs/404/index.html", fileExt: "html" },
+				{ inFile: "feed.bxm", meta: { fileExt: "xml" }, permalink: "/feed.xml", outFile: "feed.xml", fileExt: "xml" },
+				{ inFile: "x.md", meta: { permalink: "/a/b/" }, permalink: "/a/b/", outFile: "a/b/index.html", fileExt: "html" },
+				{ inFile: "x.md", meta: { permalink: "a/b/" }, permalink: "/a/b/", outFile: "a/b/index.html", fileExt: "html" },
+				{ inFile: "x.md", meta: { permalink: "/a/b.html" }, permalink: "/a/b.html", outFile: "a/b.html", fileExt: "html" },
+				{ inFile: "x.md", meta: { permalink: "/sitemap.xml" }, permalink: "/sitemap.xml", outFile: "sitemap.xml", fileExt: "xml" },
+				{ inFile: "posts/p.md", meta: { type: "post", permalink: "/p/" }, permalink: "/p/", outFile: "p/index.html", fileExt: "html" },
+				{ inFile: "x.md", meta: { permalink: "/a.xml", fileExt: "rss" }, permalink: "/a.xml", outFile: "a.xml", fileExt: "rss" }
+			];
+
+			rows.each( ( row ) => {
+				it( "#row.inFile# #jsonSerialize( row.meta )# resolves to #row.permalink#", () => {
+					var r = pl.resolve( row.inFile, row.meta );
+					expect( r.permalink ).toBe( row.permalink );
+					expect( r.outFile ).toBe( row.outFile );
+					expect( r.fileExt ).toBe( row.fileExt );
+				} );
+			} );
+		} );
+
+		describe( "Permalinks.fromPermalink", () => {
+			beforeEach( () => {
+				variables.pl = new models.Permalinks();
+			} );
+
+			it( "maps a generated page URL to a folder index file", () => {
+				var r = pl.fromPermalink( "/jokes/page/2/" );
+				expect( r.permalink ).toBe( "/jokes/page/2/" );
+				expect( r.outFile ).toBe( "jokes/page/2/index.html" );
+				expect( r.fileExt ).toBe( "html" );
+			} );
+
+			it( "keeps an explicit index.html path as written", () => {
+				var r = pl.fromPermalink( "/jokes/page/1/index.html" );
+				expect( r.permalink ).toBe( "/jokes/page/1/index.html" );
+				expect( r.outFile ).toBe( "jokes/page/1/index.html" );
+				expect( r.fileExt ).toBe( "html" );
+			} );
+
+			it( "maps the root to index.html", () => {
+				var r = pl.fromPermalink( "/" );
+				expect( r.outFile ).toBe( "index.html" );
+			} );
+
+			it( "an explicit fileExt wins over the permalink extension", () => {
+				expect( pl.fromPermalink( "/a.xml", "rss" ).fileExt ).toBe( "rss" );
+			} );
+		} );
+	}
+
+}

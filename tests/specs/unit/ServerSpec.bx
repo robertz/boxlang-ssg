@@ -1,0 +1,93 @@
+class extends="testbox.system.BaseSpec" {
+
+	function beforeAll(){
+		variables.tmpRoot = expandPath( "/tests/tmp" ) & "/server";
+		if ( directoryExists( variables.tmpRoot ) ) {
+			directoryDelete( variables.tmpRoot, true );
+		}
+		directoryCreate( variables.tmpRoot, true );
+	}
+
+	function afterAll(){
+		if ( directoryExists( variables.tmpRoot ) ) {
+			directoryDelete( variables.tmpRoot, true );
+		}
+	}
+
+	private function copyFixture( required string fixture, required string name ){
+		var target = variables.tmpRoot & "/" & name;
+		directoryCreate( target, true, true );
+		directoryCopy( expandPath( "/tests/fixtures/" & fixture ), target, true );
+		return target;
+	}
+
+	function run(){
+		describe( "Server", () => {
+			it( "snapshot ignores the output directory and dot-directories", () => {
+				var root = copyFixture( "build-basic", "snapshot" );
+				for ( var path in [ "_site/index.html", ".git/HEAD", "posts/.cache/x.md", ".env" ] ) {
+					directoryCreate( getDirectoryFromPath( root & "/" & path ), true, true );
+					fileWrite( root & "/" & path, "x" );
+				}
+				var snap = new models.Server().snapshot( new models.Config().load( root ) );
+				var paths = snap.keyArray();
+				expect( paths ).toInclude( "index.md" );
+				expect( paths ).toInclude( "posts/first.md" );
+				expect( paths ).toInclude( "_includes/layouts/main.bxm" );
+				expect( paths ).toInclude( ".env" );
+				expect( paths.filter( ( path ) => path.startsWith( "_site/" ) || path.startsWith( ".git/" ) || path.contains( ".cache/" ) ) ).toBeEmpty();
+				expect( snap[ "index.md" ] ).toBe( createObject( "java", "java.io.File" ).init( root & "/index.md" ).lastModified() );
+			} );
+
+			it( "changed is false for identical snapshots", () => {
+				var ssgServer = new models.Server();
+				expect( ssgServer.changed( {}, {} ) ).toBeFalse();
+				expect( ssgServer.changed( { "a.md" : 1, "b.md" : 2 }, { "b.md" : 2, "a.md" : 1 } ) ).toBeFalse();
+			} );
+
+			it( "changed is true when a file is added, removed or its modified time differs", () => {
+				var ssgServer = new models.Server();
+				var before = { "a.md" : 1, "b.md" : 2 };
+				expect( ssgServer.changed( before, { "a.md" : 1, "b.md" : 2, "c.md" : 3 } ) ).toBeTrue();
+				expect( ssgServer.changed( before, { "a.md" : 1 } ) ).toBeTrue();
+				expect( ssgServer.changed( before, { "a.md" : 1, "c.md" : 2 } ) ).toBeTrue();
+				expect( ssgServer.changed( before, { "a.md" : 1, "b.md" : 5 } ) ).toBeTrue();
+			} );
+
+			it( "serve returns 2 with a message when the miniserver binary is not found", () => {
+				var root      = copyFixture( "build-basic", "no-binary" );
+				var ssgServer = prepareMock( new models.Server( "ssg-no-such-miniserver" ) );
+				ssgServer.$( "out" );
+				expect( ssgServer.serve( root, { source : root, verbose : false, drafts : false, port : 8099 } ) ).toBe( 2 );
+				var lines = ssgServer.$callLog().out.map( ( call ) => call[ 1 ] );
+				expect( lines.len() ).toBe( 1 );
+				expect( lines[ 1 ] ).toInclude( "ssg-no-such-miniserver" );
+				expect( directoryExists( root & "/_site" ) ).toBeFalse();
+			} );
+
+			it( "serve returns 2 naming the port when the miniserver exits early", () => {
+				var root      = copyFixture( "build-basic", "early-exit" );
+				var ssgServer = prepareMock( new models.Server( "/usr/bin/false" ) );
+				ssgServer.$( "out" );
+				expect( ssgServer.serve( root, { source : root, verbose : false, drafts : false, port : 8097 } ) ).toBe( 2 );
+				var lines = ssgServer.$callLog().out.map( ( call ) => call[ 1 ] );
+				expect( lines.last() ).toBe( "/usr/bin/false exited with code 1 (is port 8097 already in use?)" );
+				expect( fileExists( root & "/_site/index.html" ) ).toBeTrue();
+			} );
+
+			it( "serve starts the miniserver bound to 127.0.0.1", () => {
+				var root    = copyFixture( "build-basic", "host" );
+				var argsLog = variables.tmpRoot & "/host-args.txt";
+				var fake    = variables.tmpRoot & "/fake-miniserver";
+				fileWrite( fake, "##!/bin/sh" & char( 10 ) & "echo ""$@"" > """ & argsLog & """" & char( 10 ) & "exit 1" & char( 10 ) );
+				createObject( "java", "java.io.File" ).init( fake ).setExecutable( true );
+				var ssgServer = prepareMock( new models.Server( fake ) );
+				ssgServer.$( "out" );
+				expect( ssgServer.serve( root, { source : root, verbose : false, drafts : false, port : 8096 } ) ).toBe( 2 );
+				expect( fileRead( argsLog ) ).toInclude( "--host 127.0.0.1" );
+				expect( fileRead( argsLog ) ).toInclude( "--port 8096" );
+			} );
+		} );
+	}
+
+}

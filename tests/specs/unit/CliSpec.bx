@@ -1,0 +1,249 @@
+class extends="testbox.system.BaseSpec" {
+
+	function beforeAll(){
+		variables.tmpRoot = expandPath( "/tests/tmp" ) & "/cli";
+		resetTmp();
+	}
+
+	function afterAll(){
+		if ( directoryExists( variables.tmpRoot ) ) {
+			directoryDelete( variables.tmpRoot, true );
+		}
+	}
+
+	private function resetTmp(){
+		if ( directoryExists( variables.tmpRoot ) ) {
+			directoryDelete( variables.tmpRoot, true );
+		}
+		directoryCreate( variables.tmpRoot, true );
+	}
+
+	private function copyFixture( required string fixture, string name = "" ){
+		var target = variables.tmpRoot & "/" & ( len( name ) ? name : fixture );
+		if ( directoryExists( target ) ) {
+			directoryDelete( target, true );
+		}
+		directoryCreate( target, true );
+		directoryCopy( expandPath( "/tests/fixtures/" & fixture ), target, true );
+		return target;
+	}
+
+	private function newCli(){
+		var cli = prepareMock( new models.Cli() );
+		cli.$( "out" );
+		return cli;
+	}
+
+	private function output( required cli ){
+		return cli.$callLog().out.map( ( call ) => call[ 1 ] );
+	}
+
+	function run(){
+		describe( "Cli.parse", () => {
+			it( "parse: reads command, --source <dir>, --verbose, --drafts, --port <n>", () => {
+				var parsed = new models.Cli().parse( [ "build", "--source", "my site", "--verbose", "--drafts", "--port", "9090", "extra" ] );
+				expect( parsed.command ).toBe( "build" );
+				expect( parsed.positional ).toBe( [ "extra" ] );
+				expect( parsed.options.source ).toBe( "my site" );
+				expect( parsed.options.verbose ).toBeTrue();
+				expect( parsed.options.drafts ).toBeTrue();
+				expect( parsed.options.port ).toBe( 9090 );
+
+				var defaults = new models.Cli().parse( [ "list" ] );
+				expect( defaults.options ).toBe( { source : "", verbose : false, drafts : false, port : 8080 } );
+				expect( defaults.positional ).toBeEmpty();
+			} );
+
+			it( "parse: throws ssg.UsageError on an unknown flag", () => {
+				expect( () => new models.Cli().parse( [ "build", "--nope" ] ) ).toThrow( "ssg.UsageError" );
+				expect( () => new models.Cli().parse( [ "build", "--source" ] ) ).toThrow( "ssg.UsageError" );
+				expect( () => new models.Cli().parse( [ "build", "--source", "--verbose" ] ) ).toThrow( "ssg.UsageError" );
+				expect( () => new models.Cli().parse( [ "serve", "--port", "abc" ] ) ).toThrow( "ssg.UsageError" );
+				expect( () => new models.Cli().parse( [ "serve", "--port", "0" ] ) ).toThrow( "ssg.UsageError" );
+				expect( () => new models.Cli().parse( [ "serve", "--port", "1.5" ] ) ).toThrow( "ssg.UsageError" );
+			} );
+
+			it( "parse: --port above 65535 is a usage error", () => {
+				expect( () => new models.Cli().parse( [ "serve", "--port", "65536" ] ) ).toThrow( "ssg.UsageError" );
+				expect( new models.Cli().parse( [ "serve", "--port", "65535" ] ).options.port ).toBe( 65535 );
+			} );
+		} );
+
+		describe( "Cli.run", () => {
+			it( "run: unknown command returns 1", () => {
+				var cli = newCli();
+				expect( cli.run( [ "frobnicate" ] ) ).toBe( 1 );
+				var lines = output( cli );
+				expect( lines[ 1 ] ).toInclude( "frobnicate" );
+				expect( lines.toList( char( 10 ) ) ).toInclude( "Usage:" );
+			} );
+
+			it( "run: help returns 0, no args returns 1, a usage error returns 1 with the message and usage", () => {
+				var cli = newCli();
+				expect( cli.run( [ "help" ] ) ).toBe( 0 );
+				expect( output( cli ).toList( char( 10 ) ) ).toInclude( "Usage:" );
+
+				cli = newCli();
+				expect( cli.run( [] ) ).toBe( 1 );
+				expect( output( cli ).toList( char( 10 ) ) ).toInclude( "Usage:" );
+
+				cli = newCli();
+				expect( cli.run( [ "build", "--nope" ] ) ).toBe( 1 );
+				var text = output( cli ).toList( char( 10 ) );
+				expect( text ).toInclude( "--nope" );
+				expect( text ).toInclude( "Usage:" );
+			} );
+
+			it( "run build: returns 0 on success and 2 when result.errors is non-empty", () => {
+				var good = copyFixture( "build-basic" );
+				var cli  = newCli();
+				expect( cli.run( [ "build", "--source", good ] ) ).toBe( 0 );
+				expect( fileExists( good & "/_site/index.html" ) ).toBeTrue();
+				var lines = output( cli );
+				expect( lines.len() ).toBe( 1 );
+				expect( lines[ 1 ] ).toMatch( "^Built \d+ files in \d+ ms$" );
+
+				cli = newCli();
+				expect( cli.run( [ "build", "--source", good, "--verbose" ] ) ).toBe( 0 );
+				lines = output( cli );
+				expect( lines ).toInclude( "posts/first/index.html" );
+				expect( lines ).toInclude( "about/index.html" );
+
+				var bad = copyFixture( "build-broken-page" );
+				cli = newCli();
+				expect( cli.run( [ "build", "--source", bad ] ) ).toBe( 2 );
+				expect( output( cli ).toList( char( 10 ) ) ).toInclude( "bad.bxm: " );
+			} );
+
+			it( "run build: prints '<file>: <message>' for every error and every warning", () => {
+				var root = copyFixture( "build-basic", "build-warning" );
+				fileCopy( expandPath( "/tests/fixtures/frontmatter/prose.bxm" ), root & "/prose.bxm" );
+				var cli = newCli();
+				expect( cli.run( [ "build", "--source", root ] ) ).toBe( 0 );
+				var lines = output( cli );
+				expect( lines.filter( ( line ) => line.startsWith( "prose.bxm: " ) ).len() ).toBe( 1 );
+
+				fileCopy( expandPath( "/tests/fixtures/build-broken-page/bad.bxm" ), root & "/bad.bxm" );
+				fileCopy( expandPath( "/tests/fixtures/build-broken-page/bad.bxm" ), root & "/worse.bxm" );
+				cli = newCli();
+				expect( cli.run( [ "build", "--source", root ] ) ).toBe( 2 );
+				lines = output( cli );
+				expect( lines.filter( ( line ) => line.startsWith( "prose.bxm: " ) ).len() ).toBe( 1 );
+				expect( lines.filter( ( line ) => line.startsWith( "bad.bxm: " ) ).len() ).toBe( 1 );
+				expect( lines.filter( ( line ) => line.startsWith( "worse.bxm: " ) ).len() ).toBe( 1 );
+			} );
+
+			it( "run build, list, clean: return 2 and print 'ssg-config.json: <message>' for an invalid config", () => {
+				for ( var fixture in [ "config-invalid", "config-baddir" ] ) {
+					var root = copyFixture( fixture );
+					for ( var command in [ "build", "list", "clean" ] ) {
+						var cli = newCli();
+						expect( cli.run( [ command, "--source", root ] ) ).toBe( 2, fixture & " " & command );
+						var lines = output( cli );
+						expect( lines[ 1 ] ).toMatch( "^ssg-config\.json: ", fixture & " " & command );
+						expect( lines[ 1 ] ).notToInclude( "ssg-config.json: ssg-config.json: ", fixture & " " & command );
+					}
+				}
+			} );
+
+			it( "run list: prints site-relative paths, one per line", () => {
+				var root = copyFixture( "build-basic", "list-basic" );
+				var cli  = newCli();
+				expect( cli.run( [ "list", "--source", root ] ) ).toBe( 0 );
+				var lines = output( cli );
+				expect( lines ).toBe( new models.Discovery().find( new models.Config().load( root ) ) );
+				expect( lines ).toInclude( "about.bxm" );
+				expect( lines ).toInclude( "posts/first.md" );
+				expect( lines.filter( ( line ) => line.startsWith( "/" ) || line.startsWith( "_includes" ) ) ).toBeEmpty();
+			} );
+
+			it( "run clean: removes the output directory and returns 0", () => {
+				var root = copyFixture( "build-basic", "clean-basic" );
+				var cli  = newCli();
+				expect( cli.run( [ "build", "--source", root ] ) ).toBe( 0 );
+				expect( directoryExists( root & "/_site" ) ).toBeTrue();
+				cli = newCli();
+				expect( cli.run( [ "clean", "--source", root ] ) ).toBe( 0 );
+				expect( directoryExists( root & "/_site" ) ).toBeFalse();
+				expect( fileExists( root & "/index.md" ) ).toBeTrue();
+			} );
+
+			it( "run init: copies the starter into an empty directory and the result builds with 0", () => {
+				var target = variables.tmpRoot & "/new site/nested";
+				var cli    = newCli();
+				expect( cli.run( [ "init", target ] ) ).toBe( 0 );
+				var starter = expandPath( "/" ) & "starter";
+				for ( var path in [ ".gitignore", "_data/.gitkeep", "ssg-config.json", "index.bxm", "_includes/layouts/main.bxm" ] ) {
+					expect( fileExists( target & "/" & path ) ).toBeTrue( path );
+					expect( fileRead( target & "/" & path ) ).toBe( fileRead( starter & "/" & path ), path );
+				}
+				cli = newCli();
+				expect( cli.run( [ "build", "--source", target ] ) ).toBe( 0 );
+				expect( fileExists( target & "/_site/index.html" ) ).toBeTrue();
+			} );
+
+			it( "run init: skips files that already exist in a directory without ssg-config.json", () => {
+				var target = variables.tmpRoot & "/partial";
+				directoryCreate( target, true, true );
+				fileWrite( target & "/index.bxm", "mine" );
+				var cli = newCli();
+				expect( cli.run( [ "init", target ] ) ).toBe( 0 );
+				expect( fileRead( target & "/index.bxm" ) ).toBe( "mine" );
+				expect( fileExists( target & "/ssg-config.json" ) ).toBeTrue();
+				var skipped = output( cli ).filter( ( line ) => line.findNoCase( "skip" ) );
+				expect( skipped.len() ).toBe( 1 );
+				expect( skipped[ 1 ] ).toInclude( "index.bxm" );
+			} );
+
+			it( "run init: returns 1 and copies nothing when the target has an ssg-config.json", () => {
+				var target = variables.tmpRoot & "/existing";
+				directoryCreate( target, true, true );
+				fileWrite( target & "/ssg-config.json", "{}" );
+				var cli = newCli();
+				expect( cli.run( [ "init", target ] ) ).toBe( 1 );
+				expect( directoryList( target ) ).toHaveLength( 1 );
+				expect( fileRead( target & "/ssg-config.json" ) ).toBe( "{}" );
+				expect( output( cli ).toList( char( 10 ) ) ).toInclude( "ssg-config.json" );
+			} );
+
+			it( "run build: returns 2 and prints the install command when a dependency is missing", () => {
+				var root = copyFixture( "build-basic", "missing-dep" );
+				var cli  = newCli();
+				cli.$( "missingDependencies", [ "bx-yaml" ] );
+				expect( cli.run( [ "build", "--source", root ] ) ).toBe( 2 );
+				expect( output( cli ).toList( char( 10 ) ) ).toInclude( "install-bx-module bx-yaml" );
+				expect( directoryExists( root & "/_site" ) ).toBeFalse();
+			} );
+
+			it( "run serve: returns 2 and prints the install command when a dependency is missing", () => {
+				var root = copyFixture( "build-basic", "missing-dep-serve" );
+				var cli  = newCli();
+				cli.$( "missingDependencies", [ "bx-jsoup" ] );
+				expect( cli.run( [ "serve", "--source", root ] ) ).toBe( 2 );
+				expect( output( cli ).toList( char( 10 ) ) ).toInclude( "install-bx-module bx-jsoup" );
+				expect( directoryExists( root & "/_site" ) ).toBeFalse();
+			} );
+
+			it( "run: an unexpected exception prints one 'Error: <message>' line and returns 2", () => {
+				var root = copyFixture( "build-basic", "unexpected" );
+				var cli  = newCli();
+				cli.$( method = "missingDependencies", throwException = true, throwType = "java.lang.IllegalStateException", throwMessage = "something broke" );
+				expect( cli.run( [ "build", "--source", root ] ) ).toBe( 2 );
+				expect( output( cli ) ).toBe( [ "Error: something broke" ] );
+			} );
+
+			it( "run: an escaped ssg exception prints one 'Error: <message>' line and returns 2", () => {
+				var root = copyFixture( "build-basic", "unexpected-ssg" );
+				var cli  = newCli();
+				cli.$( method = "missingDependencies", throwException = true, throwType = "ssg.RenderError", throwMessage = "render went wrong" );
+				expect( cli.run( [ "build", "--source", root ] ) ).toBe( 2 );
+				expect( output( cli ) ).toBe( [ "Error: render went wrong" ] );
+			} );
+
+			it( "missingDependencies: reports nothing when every required function exists", () => {
+				expect( new models.Cli().missingDependencies() ).toBeEmpty();
+			} );
+		} );
+	}
+
+}

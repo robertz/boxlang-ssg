@@ -1,0 +1,5 @@
+---
+title: [unterminated
+  bad: : :
+---
+body

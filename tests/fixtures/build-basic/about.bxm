@@ -1,0 +1,4 @@
+<!---
+title: About
+--->
+<bx:output><p>#shout( "about us" )# #collections.post.len()#</p></bx:output>

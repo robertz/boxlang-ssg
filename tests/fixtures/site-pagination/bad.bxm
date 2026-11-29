@@ -1,0 +1,6 @@
+<!---
+title: Bad
+pagination:
+  data: collections.global.nope
+--->
+<p>bad</p>

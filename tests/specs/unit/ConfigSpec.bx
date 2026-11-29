@@ -1,0 +1,139 @@
+class extends="testbox.system.BaseSpec" {
+
+	function run(){
+		describe( "Config", () => {
+			beforeEach( () => {
+				variables.config = new models.Config();
+			} );
+
+			it( "returns defaults when no config file exists", () => {
+				var cfg = config.load( expandPath( "/tests/fixtures/config-none" ) );
+				expect( cfg.outputDir ).toBe( "_site" );
+				expect( cfg.passthru ).toBe( [] );
+				expect( cfg.ignore ).toBe( [] );
+				expect( cfg.minify ).toBeFalse();
+				expect( cfg.tidyHtml ).toBeFalse();
+			} );
+
+			it( "merges a partial file over defaults", () => {
+				var cfg = config.load( expandPath( "/tests/fixtures/config-partial" ) );
+				expect( cfg.outputDir ).toBe( "_site" );
+				expect( cfg.minify ).toBeTrue();
+				expect( cfg.tidyHtml ).toBeFalse();
+			} );
+
+			it( "keeps unknown keys and normalises a trailing slash on outputDir", () => {
+				var cfg = config.load( expandPath( "/tests/fixtures/config-nested" ) );
+				expect( cfg.custom.a ).toBe( 1 );
+				expect( cfg.outputDir ).toBe( "build/site" );
+				expect( cfg.outputPath ).toBe( cfg.siteRoot & "/build/site" );
+			} );
+
+			it( "sets siteRoot and outputPath as absolute paths", () => {
+				var cfg = config.load( expandPath( "/tests/fixtures/config-none" ) );
+				expect( cfg.siteRoot ).toInclude( "tests/fixtures/config-none" );
+				expect( left( cfg.siteRoot, 1 ) ).toBe( "/" );
+				expect( cfg.siteRoot ).notToInclude( "\" );
+				expect( right( cfg.siteRoot, 1 ) ).notToBe( "/" );
+				expect( cfg.outputPath ).toBe( cfg.siteRoot & "/_site" );
+			} );
+
+			it( "strips a trailing slash from siteRoot", () => {
+				var cfg = config.load( expandPath( "/tests/fixtures/config-none" ) & "/" );
+				expect( right( cfg.siteRoot, 1 ) ).notToBe( "/" );
+				expect( cfg.outputPath ).toBe( cfg.siteRoot & "/_site" );
+			} );
+
+			it( "throws ssg.ConfigError on invalid JSON", () => {
+				try {
+					config.load( expandPath( "/tests/fixtures/config-invalid" ) );
+					fail( "expected ssg.ConfigError" );
+				} catch ( any e ) {
+					expect( e.type ).toBe( "ssg.ConfigError" );
+					expect( e.message ).toInclude( "ssg-config.json" );
+				}
+			} );
+
+			it( "throws ssg.ConfigError naming the key on a wrong type", () => {
+				try {
+					config.load( expandPath( "/tests/fixtures/config-wrongtype" ) );
+					fail( "expected ssg.ConfigError" );
+				} catch ( any e ) {
+					expect( e.type ).toBe( "ssg.ConfigError" );
+					expect( e.message ).toInclude( "passthru" );
+				}
+			} );
+
+			it( "throws ssg.ConfigError naming outputDir when it is not a string", () => {
+				try {
+					config.load( expandPath( "/tests/fixtures/config-baddir" ) );
+					fail( "expected ssg.ConfigError" );
+				} catch ( any e ) {
+					expect( e.type ).toBe( "ssg.ConfigError" );
+					expect( e.message ).toInclude( "outputDir" );
+				}
+			} );
+
+			it( "throws ssg.ConfigError naming outputDir when it is JSON null", () => {
+				try {
+					config.load( expandPath( "/tests/fixtures/config-null" ) );
+					fail( "expected ssg.ConfigError" );
+				} catch ( any e ) {
+					expect( e.type ).toBe( "ssg.ConfigError" );
+					expect( e.message ).toInclude( "outputDir" );
+				}
+			} );
+
+			it( "keeps a Windows drive prefix when resolving outputPath", () => {
+				expect( config.resolveOutputPath( "C:/Users/me/site", "_site" ) ).toBe( "C:/Users/me/site/_site" );
+				expect( config.resolveOutputPath( "C:/Users/me/site", "./build/../public/" ) ).toBe( "C:/Users/me/site/public" );
+				expect( config.resolveOutputPath( "C:/Users/me/site", "C:/Users/me/site/out" ) ).toBe( "C:/Users/me/site/out" );
+				expect( config.resolveOutputPath( "/home/me/site", "_site" ) ).toBe( "/home/me/site/_site" );
+				for ( var outside in [ "../x", "D:/Users/me/site/_site", "/Users/me/site/_site", "../../../../..", "." ] ) {
+					try {
+						config.resolveOutputPath( "C:/Users/me/site", outside );
+						fail( "expected ssg.ConfigError for " & outside );
+					} catch ( any e ) {
+						expect( e.type ).toBe( "ssg.ConfigError", outside );
+						expect( e.message ).toInclude( "outputDir", outside );
+					}
+				}
+			} );
+
+			it( "throws ssg.ConfigError naming the key on a non-boolean flag", () => {
+				try {
+					config.load( expandPath( "/tests/fixtures/config-badbool" ) );
+					fail( "expected ssg.ConfigError" );
+				} catch ( any e ) {
+					expect( e.type ).toBe( "ssg.ConfigError" );
+					expect( e.message ).toInclude( "minify" );
+				}
+			} );
+
+			it( "rejects outputDir equal to the site root", () => {
+				for ( var name in [ "config-dot", "config-empty", "config-dotslash" ] ) {
+					try {
+						config.load( expandPath( "/tests/fixtures/" & name ) );
+						fail( "expected ssg.ConfigError for " & name );
+					} catch ( any e ) {
+						expect( e.type ).toBe( "ssg.ConfigError" );
+						expect( e.message ).toInclude( "outputDir" );
+					}
+				}
+			} );
+
+			it( "rejects outputDir outside the site root", () => {
+				for ( var name in [ "config-parent", "config-absolute", "config-sneaky" ] ) {
+					try {
+						config.load( expandPath( "/tests/fixtures/" & name ) );
+						fail( "expected ssg.ConfigError for " & name );
+					} catch ( any e ) {
+						expect( e.type ).toBe( "ssg.ConfigError" );
+						expect( e.message ).toInclude( "outputDir" );
+					}
+				}
+			} );
+		} );
+	}
+
+}

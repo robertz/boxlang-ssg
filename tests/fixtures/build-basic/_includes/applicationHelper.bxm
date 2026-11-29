@@ -1,0 +1,5 @@
+<bx:script>
+function shout( required string text ){
+	return uCase( text );
+}
+</bx:script>

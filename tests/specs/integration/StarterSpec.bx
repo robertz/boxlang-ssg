@@ -1,0 +1,85 @@
+class extends="testbox.system.BaseSpec" {
+
+	function beforeAll(){
+		variables.root = expandPath( "/tests/tmp" ) & "/starter";
+		if ( directoryExists( variables.root ) ) {
+			directoryDelete( variables.root, true );
+		}
+		directoryCreate( variables.root, true );
+		directoryCopy( expandPath( "/" ) & "starter", variables.root, true );
+		var siteDir = variables.root & "/_site";
+		if ( directoryExists( siteDir ) ) {
+			directoryDelete( siteDir, true );
+		}
+		variables.result = new models.Builder().build( variables.root, { source : "", verbose : false, drafts : false, port : 8080 } );
+	}
+
+	function afterAll(){
+		if ( directoryExists( variables.root ) ) {
+			directoryDelete( variables.root, true );
+		}
+	}
+
+	private function read( required string path ){
+		return fileRead( variables.root & "/_site/" & path, "utf-8" );
+	}
+
+	private function localTarget( required string link ){
+		var target = link.reReplace( "[?##].*$", "" );
+		if ( target.right( 1 ) == "/" ) {
+			target &= "index.html";
+		}
+		return target.mid( 2, target.len() );
+	}
+
+	function run(){
+		describe( "the starter site", () => {
+			it( "builds the starter with no errors or warnings", () => {
+				expect( variables.result.errors ).toBeEmpty();
+				expect( variables.result.warnings ).toBeEmpty();
+				expect( variables.result.written ).toInclude( "index.html" );
+			} );
+
+			it( "every internal href and src in the output resolves to a written file", () => {
+				var checked = 0;
+				var missing = [];
+				for ( var page in variables.result.written.filter( ( path ) => path.right( 5 ) == ".html" ) ) {
+					var html  = read( page );
+					var found = html.reMatch( "(href|src)=""/[^/""][^""]*""|(href|src)=""/""" );
+					for ( var attr in found ) {
+						var link   = attr.reReplace( "^[a-z]+=""(.*)""$", "\1" );
+						var target = localTarget( link );
+						checked++;
+						if ( !fileExists( variables.root & "/_site/" & target ) ) {
+							missing.append( page & ": " & link );
+						}
+					}
+				}
+				expect( missing ).toBeEmpty( missing.toList( "; " ) );
+				expect( checked ).toBeGT( 0 );
+			} );
+
+			it( "uses the page title in <title> when set and the site name otherwise", () => {
+				expect( read( "posts/hello-world/index.html" ) ).toMatch( "<title>[^<]*Hello World[^<]*</title>" );
+				expect( read( "index.html" ) ).toInclude( "<title>My awesome site</title>" );
+			} );
+
+			it( "paginates jokes at /jokes/ and /jokes/page/2/", () => {
+				expect( variables.result.written ).toInclude( "jokes/index.html" );
+				expect( variables.result.written ).toInclude( "jokes/page/2/index.html" );
+				expect( read( "jokes/index.html" ) ).toInclude( "href=""/jokes/page/2/""" );
+				expect( read( "jokes/page/2/index.html" ) ).toInclude( "href=""/jokes/""" );
+			} );
+
+			it( "writes a tag page for each tag at /tag/<slug>/", () => {
+				var tags = [ "boxlang", "getting-started", "news" ];
+				for ( var slug in tags ) {
+					expect( variables.result.written ).toInclude( "tag/#slug#/index.html" );
+				}
+				expect( read( "tag/boxlang/index.html" ) ).toInclude( "href=""/posts/hello-world/""" );
+				expect( read( "tag/boxlang/index.html" ) ).toInclude( "href=""/posts/second-post/""" );
+			} );
+		} );
+	}
+
+}

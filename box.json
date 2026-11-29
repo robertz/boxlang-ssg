@@ -1,0 +1,45 @@
+{
+    "name":"BoxLang SSG",
+    "slug":"boxlang-ssg",
+    "version":"1.0.0",
+    "type":"boxlang-modules",
+    "shortDescription":"A static site generator for BoxLang, run from any site folder",
+    "author":"Robert Zehnder",
+    "license":[
+        {
+            "type":"MIT",
+            "URL":"https://opensource.org/licenses/MIT"
+        }
+    ],
+    "boxlang":{
+        "moduleName":"ssg",
+        "minimumVersion":"1.19.0"
+    },
+    "dependencies":{
+        "bx-yaml":"^1.2.0",
+        "bx-markdown":"^1.1.0",
+        "bx-jsoup":"^1.0.0"
+    },
+    "devDependencies":{
+        "testbox":"^7.2.2+23"
+    },
+    "installPaths":{
+        "testbox":"testbox/"
+    },
+    "ignore":[
+        "/.git/",
+        "/.gitignore",
+        "/.gitattributes",
+        "/.github/",
+        "/.editorconfig",
+        "/.superpowers/",
+        "/.claude/",
+        "/Application.bx",
+        ".DS_Store",
+        "/tests/",
+        "/testbox/",
+        "/boxlang_modules/",
+        "/docs/",
+        "/starter/_site/"
+    ]
+}

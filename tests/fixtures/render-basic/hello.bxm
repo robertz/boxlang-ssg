@@ -1,0 +1,1 @@
+<bx:output>#shout( prc.title )# #collections.all.len()#</bx:output>

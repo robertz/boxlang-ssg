@@ -1,0 +1,161 @@
+class {
+
+	function init( string binary = "boxlang-miniserver" ){
+		variables.binary = binary;
+		return this;
+	}
+
+	function snapshot( required struct config ){
+		var files = {};
+		walk( createObject( "java", "java.io.File" ).init( config.siteRoot ), "", config.outputPath, files );
+		return files;
+	}
+
+	function changed( required struct before, required struct after ){
+		if ( before.count() != after.count() ) {
+			return true;
+		}
+		for ( var path in after ) {
+			if ( !before.keyExists( path ) || before[ path ] != after[ path ] ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	function serve( required string siteRoot, required struct options ){
+		var executable = findExecutable( variables.binary );
+		if ( !len( executable ) ) {
+			out( "#variables.binary# was not found on the PATH; install BoxLang's MiniServer to use serve" );
+			return 2;
+		}
+
+		try {
+			var config = new Config().load( siteRoot );
+		} catch ( any e ) {
+			if ( e.type != "ssg.ConfigError" ) {
+				rethrow;
+			}
+			printProblems( [ { file : "ssg-config.json", message : e.message } ] );
+			return 2;
+		}
+
+		build( siteRoot, options, "Built" );
+		directoryCreate( config.outputPath, true, true );
+
+		var builder = createObject( "java", "java.lang.ProcessBuilder" ).init( [
+			executable,
+			"--webroot",
+			config.outputPath,
+			"--host",
+			"127.0.0.1",
+			"--port",
+			toString( options.port )
+		] );
+		builder.redirectErrorStream( true );
+		builder.redirectOutput( createObject( "java", "java.lang.ProcessBuilder$Redirect" ).DISCARD );
+		var child = builder.start();
+		var stop  = () => {
+			child.descendants().forEach( ( descendant ) => descendant.destroy() );
+			child.destroy();
+		};
+		var hook    = createObject( "java", "java.lang.Thread" ).init( stop );
+		var runtime = createObject( "java", "java.lang.Runtime" ).getRuntime();
+		runtime.addShutdownHook( hook );
+
+		try {
+			out( "Serving #config.outputPath# at http://localhost:#options.port#/ (Ctrl-C to stop)" );
+			var before = snapshot( config );
+			while ( true ) {
+				sleep( 1000 );
+				if ( !child.isAlive() ) {
+					out( "#variables.binary# exited with code #child.exitValue()# (is port #options.port# already in use?)" );
+					return 2;
+				}
+				var after = snapshot( config );
+				if ( changed( before, after ) ) {
+					build( siteRoot, options, "Rebuilt" );
+					before = after;
+				}
+			}
+		} finally {
+			stop();
+			try {
+				runtime.removeShutdownHook( hook );
+			} catch ( any e ) {
+				// the JVM is already shutting down and running the hook
+			}
+		}
+	}
+
+	private function build( required string siteRoot, required struct options, required string verb ){
+		var started = getTickCount();
+		var result  = new Builder().build( siteRoot, options );
+		printProblems( result.warnings );
+		printProblems( result.errors );
+		if ( result.errors.len() ) {
+			out( "Build failed with #result.errors.len()# error(s)" );
+			return;
+		}
+		out( "#verb# #result.written.len()# files in #getTickCount() - started# ms" );
+	}
+
+	private function walk( required any directory, required string prefix, required string outputPath, required struct files ){
+		var entries = directory.listFiles();
+		if ( isNull( entries ) ) {
+			return;
+		}
+		var paths = createObject( "java", "java.nio.file.Files" );
+		for ( var entry in entries ) {
+			var name     = entry.getName();
+			var relative = prefix & name;
+			if ( entry.isDirectory() ) {
+				// symlinked directories can form cycles (a site's boxlang_modules may link back to it)
+				if ( name.startsWith( "." ) || paths.isSymbolicLink( entry.toPath() ) ) {
+					continue;
+				}
+				if ( entry.getAbsolutePath().replace( "\", "/", "all" ) == outputPath ) {
+					continue;
+				}
+				walk( entry, relative & "/", outputPath, files );
+			} else {
+				files[ relative ] = entry.lastModified();
+			}
+		}
+	}
+
+	private function findExecutable( required string name ){
+		var file = createObject( "java", "java.io.File" );
+		if ( name.contains( "/" ) || name.contains( "\" ) ) {
+			var candidate = file.init( name );
+			return candidate.isFile() && candidate.canExecute() ? candidate.getAbsolutePath() : "";
+		}
+
+		var system     = createObject( "java", "java.lang.System" );
+		var searchPath = system.getenv( "PATH" ) ?: "";
+		var extensions = [ "" ];
+		if ( system.getProperty( "os.name" ).lCase().startsWith( "windows" ) ) {
+			extensions.append( listToArray( system.getenv( "PATHEXT" ) ?: ".EXE;.BAT;.CMD", ";" ), true );
+		}
+		for ( var dir in listToArray( searchPath, file.pathSeparator ) ) {
+			for ( var extension in extensions ) {
+				var candidate = createObject( "java", "java.io.File" ).init( dir, name & extension );
+				if ( candidate.isFile() && candidate.canExecute() ) {
+					return candidate.getAbsolutePath();
+				}
+			}
+		}
+		return "";
+	}
+
+	private function printProblems( required array problems ){
+		for ( var line in new Builder().problemLines( problems ) ) {
+			out( line );
+		}
+	}
+
+	private function out( required string line ){
+		println( line );
+	}
+
+}

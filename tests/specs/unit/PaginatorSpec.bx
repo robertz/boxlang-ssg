@@ -1,0 +1,204 @@
+class extends="testbox.system.BaseSpec" {
+
+	private function twelve(){
+		var items = [];
+		for ( var i = 1; i <= 12; i++ ) {
+			items.append( "joke #i#" );
+		}
+		return items;
+	}
+
+	private function parent( required struct pagination, string permalink = "/jokes/", boolean explicit = true ){
+		var resolved = new models.Permalinks().fromPermalink( permalink );
+		return {
+			"inFile"                 : "jokes.bxm",
+			"fileSlug"               : "jokes",
+			"type"                   : "page",
+			"title"                  : "Jokes",
+			"excludeFromCollections" : false,
+			"_explicitPermalink"     : explicit,
+			"permalink"              : resolved.permalink,
+			"outFile"                : resolved.outFile,
+			"fileExt"                : resolved.fileExt,
+			"pagination"             : pagination
+		};
+	}
+
+	private function collectionsFixture(){
+		return {
+			"all"    : [],
+			"tags"   : [ "misc", "Two Words" ],
+			"byTag"  : {},
+			"global" : {
+				"jokes"  : twelve(),
+				"people" : {
+					"bob"   : { "fullName" : "Bob B" },
+					"alice" : { "fullName" : "Alice A" }
+				}
+			}
+		};
+	}
+
+	private function permalinks( required array pages ){
+		return pages.map( ( prc ) => prc.permalink );
+	}
+
+	function run(){
+		describe( "Paginator.expand", () => {
+			beforeEach( () => {
+				variables.pager = new models.Paginator();
+				variables.cols  = collectionsFixture();
+			} );
+
+			it( "size>1, no placeholder: page 1 is the bare permalink, later pages add page/<n>/", () => {
+				var pages = pager.expand( parent( { data : "collections.global.jokes", size : 5 } ), cols );
+				expect( permalinks( pages ) ).toBe( [ "/jokes/", "/jokes/page/2/", "/jokes/page/3/" ] );
+				expect( pages.map( ( prc ) => prc.outFile ) ).toBe( [ "jokes/index.html", "jokes/page/2/index.html", "jokes/page/3/index.html" ] );
+				expect( pages[ 1 ].pagedData ).toBe( [ "joke 1", "joke 2", "joke 3", "joke 4", "joke 5" ] );
+				expect( pages[ 3 ].pagedData ).toBe( [ "joke 11", "joke 12" ] );
+				expect( pages[ 2 ].fileExt ).toBe( "html" );
+				pages.each( ( prc ) => expect( prc.pagination.size ).toBe( 5 ) );
+			} );
+
+			it( "size>1, {{page}} placeholder: every page including the first substitutes its number", () => {
+				var pages = pager.expand( parent( { data : "collections.global.jokes", size : 5 }, "/jokes/page/{{page}}/index.html" ), cols );
+				expect( permalinks( pages ) ).toBe( [ "/jokes/page/1/index.html", "/jokes/page/2/index.html", "/jokes/page/3/index.html" ] );
+				expect( pages.map( ( prc ) => prc.outFile ) ).toBe( [ "jokes/page/1/index.html", "jokes/page/2/index.html", "jokes/page/3/index.html" ] );
+				pages.each( ( prc ) => {
+					expect( prc.outFile ).notToInclude( "index.html/index.html" );
+					expect( prc.paginationInfo.href.first ).toBe( "/jokes/page/1/index.html" );
+				} );
+			} );
+
+			it( "{{pageNumber}} is a synonym for {{page}}", () => {
+				var pages = pager.expand( parent( { data : "collections.global.jokes", size : 5 }, "/jokes/{{pageNumber}}/" ), cols );
+				expect( permalinks( pages ) ).toBe( [ "/jokes/1/", "/jokes/2/", "/jokes/3/" ] );
+			} );
+
+			it( "size 1 with alias: substitutes the slugified item into {{alias}}", () => {
+				var pages = pager.expand( parent( { data : "collections.tags", alias : "tag" }, "/tag/{{tag}}/" ), cols );
+				expect( permalinks( pages ) ).toBe( [ "/tag/misc/", "/tag/two-words/" ] );
+				expect( pages[ 2 ].outFile ).toBe( "tag/two-words/index.html" );
+				expect( pages[ 2 ].tag ).toBe( "Two Words" );
+				expect( pages[ 2 ].keyExists( "pagedData" ) ).toBeFalse();
+			} );
+
+			it( "no explicit permalink: bases pages on the parent's own resolved permalink", () => {
+				var prc     = parent( { data : "collections.global.jokes", size : 5 }, "/blog/", false );
+				prc.inFile  = "blog/index.bxm";
+				prc.fileSlug = "index";
+				var pages = pager.expand( prc, cols );
+				expect( permalinks( pages ) ).toBe( [ "/blog/", "/blog/page/2/", "/blog/page/3/" ] );
+				expect( pages[ 1 ].outFile ).toBe( "blog/index.html" );
+			} );
+
+			it( "href.previous/next/first/last and pages[].href equal the permalinks of the corresponding pages", () => {
+				for ( var link in [ "/jokes/", "/jokes/page/{{page}}/index.html" ] ) {
+					var pages = pager.expand( parent( { data : "collections.global.jokes", size : 5 }, link ), cols );
+					var links = permalinks( pages );
+					pages.each( ( prc, i ) => {
+						var info = prc.paginationInfo;
+						expect( info.pageNumber ).toBe( i );
+						expect( info.pageSize ).toBe( 5 );
+						expect( info.totalPages ).toBe( 3 );
+						expect( info.totalItems ).toBe( 12 );
+						expect( info.href.current ).toBe( links[ i ] );
+						expect( info.href.previous ).toBe( i > 1 ? links[ i - 1 ] : "" );
+						expect( info.href.next ).toBe( i < 3 ? links[ i + 1 ] : "" );
+						expect( info.href.first ).toBe( links[ 1 ] );
+						expect( info.href.last ).toBe( links[ 3 ] );
+						expect( info.pages.map( ( entry ) => entry.href ) ).toBe( links );
+						expect( info.pages.map( ( entry ) => entry.number ) ).toBe( [ 1, 2, 3 ] );
+						expect( info.pages.map( ( entry ) => entry.current ) ).toBe( [ i == 1, i == 2, i == 3 ] );
+					} );
+				}
+			} );
+
+			it( "struct data: paginates sorted keys and merges the keyed value into each page prc", () => {
+				var pages = pager.expand( parent( { data : "collections.global.people", alias : "person" }, "/people/{{person}}/" ), cols );
+				expect( permalinks( pages ) ).toBe( [ "/people/alice/", "/people/bob/" ] );
+				expect( pages[ 1 ].person ).toBe( "alice" );
+				expect( pages[ 1 ].fullName ).toBe( "Alice A" );
+				expect( pages[ 2 ].fullName ).toBe( "Bob B" );
+				expect( pages[ 1 ].paginationInfo.totalItems ).toBe( 2 );
+			} );
+
+			it( "empty data produces zero pages and no error", () => {
+				cols.global.empty = [];
+				expect( pager.expand( parent( { data : "collections.global.empty", size : 5 } ), cols ) ).toBe( [] );
+			} );
+
+			it( "throws ssg.PaginationError when more than one page would share a file permalink", () => {
+				expect( () => pager.expand( parent( { data : "collections.global.jokes", size : 5 }, "/jokes.html" ), cols ) ).toThrow( "ssg.PaginationError" );
+			} );
+		} );
+
+		describe( "Paginator.resolveData", () => {
+			beforeEach( () => {
+				variables.pager = new models.Paginator();
+				variables.cols  = collectionsFixture();
+			} );
+
+			it( "walks a collections. path and returns an array as is", () => {
+				expect( pager.resolveData( "collections.global.jokes", cols ) ).toBe( twelve() );
+				expect( pager.resolveData( "collections.tags", cols ) ).toBe( [ "misc", "Two Words" ] );
+			} );
+
+			it( "returns the sorted key list for a struct", () => {
+				expect( pager.resolveData( "collections.global.people", cols ) ).toBe( [ "alice", "bob" ] );
+			} );
+
+			it( "resolveData throws ssg.PaginationError when the path does not exist", () => {
+				expect( () => pager.resolveData( "collections.global.nope", cols ) ).toThrow( "ssg.PaginationError" );
+				expect( cols.global.keyExists( "nope" ) ).toBeFalse();
+			} );
+
+			it( "resolveData throws when the reference does not start with collections.", () => {
+				expect( () => pager.resolveData( "global.jokes", cols ) ).toThrow( "ssg.PaginationError" );
+				expect( () => pager.resolveData( "variables.collections.tags", cols ) ).toThrow( "ssg.PaginationError" );
+			} );
+		} );
+
+		describe( "Site.load with pagination", () => {
+			beforeEach( () => {
+				var cfg = new models.Config().load( expandPath( "/tests/fixtures/site-pagination" ) );
+				variables.site = new models.Site().load( cfg, { source: "", verbose: false, drafts: false, port: 8080 } );
+			} );
+
+			it( "replaces each paginated parent with its pages", () => {
+				var links = permalinks( site.templates );
+				expect( links ).toInclude( "/item/x/" );
+				expect( links ).toInclude( "/item/y/" );
+				expect( links ).toInclude( "/hidden/x/" );
+				expect( links ).toInclude( "/tag/a/" );
+				expect( links ).notToInclude( "/tag/paged/" );
+				var pages = site.templates.filter( ( prc ) => prc.keyExists( "paginationInfo" ) );
+				expect( pages.len() ).toBe( 5 );
+				pages.each( ( prc ) => expect( prc.keyExists( "pagination" ) && isStruct( prc.pagination ) ).toBeTrue( prc.permalink ) );
+				expect( site.templates.filter( ( prc ) => prc.keyExists( "pagination" ) && !prc.keyExists( "paginationInfo" ) ) ).toBeEmpty();
+			} );
+
+			it( "records a pagination failure against the parent file and keeps the other templates", () => {
+				expect( site.errors.len() ).toBe( 1 );
+				expect( site.errors[ 1 ].file ).toBe( "bad.bxm" );
+				expect( site.errors[ 1 ].message ).toInclude( "collections.global.nope" );
+				expect( site.templates.filter( ( prc ) => prc.inFile == "bad.bxm" ) ).toBeEmpty();
+			} );
+
+			it( "paginated pages respect excludeFromCollections for all, type and tag collections", () => {
+				var allLinks = permalinks( site.collections.all );
+				expect( allLinks ).toInclude( "/item/x/" );
+				expect( allLinks ).toInclude( "/item/y/" );
+				expect( allLinks ).notToInclude( "/hidden/x/" );
+				expect( allLinks ).notToInclude( "/hidden/y/" );
+				expect( permalinks( site.collections.listing ) ).toBe( [ "/item/x/", "/item/y/" ] );
+				expect( site.collections.keyExists( "hidden" ) ).toBeFalse();
+				expect( site.collections.tags ).toInclude( "paged" );
+				expect( site.collections.tags ).notToInclude( "secret" );
+				expect( site.collections.byTag.keyExists( "secret" ) ).toBeFalse();
+				expect( permalinks( site.collections.byTag.paged ) ).toBe( [ "/item/x/", "/item/y/" ] );
+			} );
+		} );
+	}
+
+}
