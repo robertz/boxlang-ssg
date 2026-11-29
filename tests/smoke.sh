@@ -21,7 +21,10 @@ strip_ansi() {
 # TestBox 7.2.x's runner throws after printing its report on BoxLang 1.19, so it always
 # exits non-zero; the reporter output is the only reliable result.
 cd "$REPO_ROOT" || exit 1
-SPEC_OUT="$( ./testbox/run --directory=tests.specs 2>&1 | strip_ansi )"
+# The specs run under their own empty BoxLang home, as on CI, so globally installed
+# modules (bx-compat-cfml changes null handling) cannot hide a failure.
+mkdir -p "$REPO_ROOT/tests/tmp/spec-home"
+SPEC_OUT="$( BOXLANG_HOME="$REPO_ROOT/tests/tmp/spec-home" ./testbox/run --directory=tests.specs 2>&1 | strip_ansi )"
 SPEC_PASSED="$( echo "$SPEC_OUT" | sed -nE 's/^\[ .* Passed: ([0-9]+) \]$/\1/p' | tail -1 )"
 SPEC_FAILED="$( echo "$SPEC_OUT" | sed -nE 's/^\[ .* Failed: ([0-9]+) \]$/\1/p' | tail -1 )"
 SPEC_ERRORS="$( echo "$SPEC_OUT" | sed -nE 's/^\[ .* Errors: ([0-9]+) \]$/\1/p' | tail -1 )"
@@ -35,15 +38,20 @@ else
 	pass "specs: $SPEC_PASSED passed"
 fi
 
+# A module in the BoxLang home's modules/ wins over one of the same name in ./boxlang_modules,
+# so an installed boxlang-ssg would shadow this working tree. The CLI checks therefore run
+# under an empty BoxLang home, with every module coming from ./boxlang_modules.
 rm -rf "$SMOKE_DIR"
-mkdir -p "$SMOKE_DIR/boxlang_modules" || exit 1
+mkdir -p "$SMOKE_DIR/boxlang_modules" "$SMOKE_DIR/boxlang-home" || exit 1
+export BOXLANG_HOME="$SMOKE_DIR/boxlang-home"
 ln -s "$REPO_ROOT" "$SMOKE_DIR/boxlang_modules/ssg"
-if [[ -d "$REPO_ROOT/boxlang_modules" ]]; then
-	for entry in "$REPO_ROOT"/boxlang_modules/*/; do
-		[[ -d "$entry" ]] || continue
-		ln -s "${entry%/}" "$SMOKE_DIR/boxlang_modules/$( basename "$entry" )"
-	done
-fi
+for module in bx-yaml bx-markdown bx-jsoup; do
+	if [[ ! -d "$REPO_ROOT/boxlang_modules/$module" ]]; then
+		fail "setup: $module is not installed in ./boxlang_modules (install-bx-module $module --local)"
+		continue
+	fi
+	ln -s "$REPO_ROOT/boxlang_modules/$module" "$SMOKE_DIR/boxlang_modules/$module"
+done
 cd "$SMOKE_DIR" || exit 1
 
 HELP_OUT="$( boxlang module:ssg help 2>&1 )"
@@ -120,6 +128,37 @@ if [[ "$LIST_CODE" != "0" ]] || ! grep -qx "posts/hello-world.md" <<<"$LIST_OUT"
 else
 	pass "list"
 fi
+
+NEW_OUT="$( boxlang module:ssg new "Smoke Test: One" --draft --source site 2>&1 )"
+NEW_CODE=$?
+if [[ "$NEW_CODE" != "0" || "$NEW_OUT" != "posts/smoke-test-one.md" ]]; then
+	echo "$NEW_OUT"
+	fail "new: exit code $NEW_CODE or unexpected output"
+elif ! grep -qx 'title: "Smoke Test: One"' site/posts/smoke-test-one.md || ! grep -qx 'published: false' site/posts/smoke-test-one.md; then
+	cat site/posts/smoke-test-one.md
+	fail "new: site/posts/smoke-test-one.md has unexpected front matter"
+else
+	pass "new"
+fi
+
+RENEW_OUT="$( boxlang module:ssg new "Smoke Test: One" --source site 2>&1 )"
+RENEW_CODE=$?
+if [[ "$RENEW_CODE" != "1" || "$RENEW_OUT" != *"already exists"* ]]; then
+	echo "$RENEW_OUT"
+	fail "new again: exit code $RENEW_CODE, expected 1 with an 'already exists' message"
+else
+	pass "new refuses an existing file"
+fi
+
+NEWBUILD_OUT="$( boxlang module:ssg build --drafts --source site 2>&1 )"
+NEWBUILD_CODE=$?
+if [[ "$NEWBUILD_CODE" != "0" || ! -f site/_site/posts/smoke-test-one/index.html ]]; then
+	echo "$NEWBUILD_OUT"
+	fail "build with the new post: exit code $NEWBUILD_CODE or site/_site/posts/smoke-test-one/index.html not written"
+else
+	pass "build with the new post"
+fi
+rm -f site/posts/smoke-test-one.md
 
 printf '%s\n' '<bx:output>#noSuchFunction()#</bx:output>' > site/broken.bxm
 BROKEN_OUT="$( boxlang module:ssg build --source site 2>&1 )"

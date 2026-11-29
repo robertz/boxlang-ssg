@@ -1,5 +1,21 @@
 class extends="testbox.system.BaseSpec" {
 
+	function beforeAll(){
+		variables.baseUrlRoot = expandPath( "/tests/tmp/config-baseurl" );
+	}
+
+	function afterAll(){
+		if ( directoryExists( baseUrlRoot ) ) {
+			directoryDelete( baseUrlRoot, true );
+		}
+	}
+
+	private function loadWith( required string json, struct overrides = {} ){
+		directoryCreate( baseUrlRoot, true, true );
+		fileWrite( baseUrlRoot & "/ssg-config.json", json );
+		return new models.Config().load( baseUrlRoot, overrides );
+	}
+
 	function run(){
 		describe( "Config", () => {
 			beforeEach( () => {
@@ -132,6 +148,126 @@ class extends="testbox.system.BaseSpec" {
 						expect( e.message ).toInclude( "outputDir" );
 					}
 				}
+			} );
+
+			it( "defaults baseUrl, pathPrefix and siteUrl to empty strings", () => {
+				var cfg = config.load( expandPath( "/tests/fixtures/config-none" ) );
+				expect( cfg.baseUrl ).toBe( "" );
+				expect( cfg.pathPrefix ).toBe( "" );
+				expect( cfg.siteUrl ).toBe( "" );
+			} );
+
+			it( "derives pathPrefix and siteUrl from an absolute baseUrl", () => {
+				var cfg = loadWith( "{ ""baseUrl"": ""https://user.github.io/repo/"" }" );
+				expect( cfg.baseUrl ).toBe( "https://user.github.io/repo/" );
+				expect( cfg.pathPrefix ).toBe( "/repo" );
+				expect( cfg.siteUrl ).toBe( "https://user.github.io/repo" );
+
+				cfg = loadWith( "{ ""baseUrl"": ""http://example.com:8080/a/b"" }" );
+				expect( cfg.pathPrefix ).toBe( "/a/b" );
+				expect( cfg.siteUrl ).toBe( "http://example.com:8080/a/b" );
+
+				for ( var origin in [ "https://example.com", "https://example.com/" ] ) {
+					cfg = loadWith( "{ ""baseUrl"": ""#origin#"" }" );
+					expect( cfg.pathPrefix ).toBe( "" );
+					expect( cfg.siteUrl ).toBe( "https://example.com" );
+				}
+			} );
+
+			it( "derives pathPrefix from a bare path and leaves siteUrl empty", () => {
+				for ( var prefix in [ "/repo", "/repo/", "/repo//" ] ) {
+					var cfg = loadWith( "{ ""baseUrl"": ""#prefix#"" }" );
+					expect( cfg.pathPrefix ).toBe( "/repo" );
+					expect( cfg.siteUrl ).toBe( "" );
+				}
+				var root = loadWith( "{ ""baseUrl"": ""/"" }" );
+				expect( root.pathPrefix ).toBe( "" );
+				expect( root.siteUrl ).toBe( "" );
+			} );
+
+			it( "rejects an invalid baseUrl naming baseUrl", () => {
+				for ( var json in [ """repo/""", """ftp://example.com/""", """https://""", """/repo?x=1""", """https://example.com/##top""", "42", "null" ] ) {
+					try {
+						loadWith( "{ ""baseUrl"": #json# }" );
+						fail( "expected ssg.ConfigError for " & json );
+					} catch ( any e ) {
+						expect( e.type ).toBe( "ssg.ConfigError", json );
+						expect( e.message ).toInclude( "baseUrl" );
+					}
+				}
+			} );
+
+			it( "rejects a protocol-relative baseUrl starting with // naming baseUrl", () => {
+				for ( var value in [ "//cdn.example.com/x", "//", "///repo" ] ) {
+					try {
+						loadWith( "{ ""baseUrl"": ""#value#"" }" );
+						fail( "expected ssg.ConfigError for " & value );
+					} catch ( any e ) {
+						expect( e.type ).toBe( "ssg.ConfigError", value );
+						expect( e.message ).toInclude( "baseUrl" );
+					}
+				}
+			} );
+
+			it( "keeps siteUrl and pathPrefix defined in ssg-config.json untouched and keeps the derived values internal", () => {
+				var cfg = loadWith( "{ ""siteUrl"": ""https://mine.example"", ""pathPrefix"": ""/mine"" }" );
+				expect( cfg.siteUrl ).toBe( "https://mine.example" );
+				expect( cfg.pathPrefix ).toBe( "/mine" );
+				expect( cfg.__ssg ).toBe( { pathPrefix : "", siteUrl : "" } );
+
+				cfg = loadWith( "{ ""baseUrl"": ""https://ex.com/repo/"", ""siteUrl"": ""https://mine.example"", ""pathPrefix"": ""/mine"" }" );
+				expect( cfg.siteUrl ).toBe( "https://mine.example" );
+				expect( cfg.pathPrefix ).toBe( "/mine" );
+				expect( cfg.__ssg ).toBe( { pathPrefix : "/repo", siteUrl : "https://ex.com/repo" } );
+
+				cfg = loadWith( "{ ""baseUrl"": ""/repo"", ""siteUrl"": ""https://mine.example"" }" );
+				expect( cfg.siteUrl ).toBe( "https://mine.example" );
+				expect( cfg.pathPrefix ).toBe( "/repo" );
+			} );
+
+			it( "keeps unknown custom keys", () => {
+				expect( loadWith( "{ ""title"": ""My Site"" }" ).title ).toBe( "My Site" );
+			} );
+
+			it( "defaults permalinks to an empty struct and keeps configured patterns", () => {
+				expect( loadWith( "{}" ).permalinks ).toBe( {} );
+				var cfg = loadWith( "{ ""permalinks"": { ""post"": ""/:year/:month/:slug/"" } }" );
+				expect( cfg.permalinks.post ).toBe( "/:year/:month/:slug/" );
+			} );
+
+			it( "rejects permalinks that are not a struct of strings naming permalinks", () => {
+				for ( var json in [ """/:slug/""", "[]", "null", "{ ""post"": 1 }", "{ ""post"": { ""a"": ""b"" } }" ] ) {
+					try {
+						loadWith( "{ ""permalinks"": #json# }" );
+						fail( "expected ssg.ConfigError for " & json );
+					} catch ( any e ) {
+						expect( e.type ).toBe( "ssg.ConfigError", json );
+						expect( e.message ).toInclude( "permalinks" );
+					}
+				}
+			} );
+
+			it( "defaults taxonomies to an empty array and keeps configured names", () => {
+				expect( loadWith( "{}" ).taxonomies ).toBe( [] );
+				expect( loadWith( "{ ""taxonomies"": [ ""categories"", ""tags"" ] }" ).taxonomies ).toBe( [ "categories", "tags" ] );
+			} );
+
+			it( "rejects taxonomies that are not an array of key names", () => {
+				for ( var json in [ """categories""", "{}", "null", "[ 1 ]", "[ """" ]", "[ [ ""a"" ] ]" ] ) {
+					try {
+						loadWith( "{ ""taxonomies"": #json# }" );
+						fail( "expected ssg.ConfigError for " & json );
+					} catch ( any e ) {
+						expect( e.type ).toBe( "ssg.ConfigError", json );
+						expect( e.message ).toInclude( "taxonomies" );
+					}
+				}
+			} );
+
+			it( "applies a baseUrl override over the configured value", () => {
+				var cfg = loadWith( "{ ""baseUrl"": ""bad"" }", { baseUrl : "http://localhost:8080" } );
+				expect( cfg.pathPrefix ).toBe( "" );
+				expect( cfg.siteUrl ).toBe( "http://localhost:8080" );
 			} );
 		} );
 	}

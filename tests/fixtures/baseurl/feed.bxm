@@ -1,0 +1,6 @@
+<!---
+fileExt: xml
+layout: none
+excludeFromCollections: true
+--->
+<bx:output><feed><link href="#absUrl( "/" )#"/><bx:loop array="#collections.post#" item="post"><entry><link href="#post.absoluteUrl#"/></entry></bx:loop></feed></bx:output>

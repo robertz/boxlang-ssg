@@ -4,12 +4,15 @@ class {
 		if ( structKeyExists( meta, "permalink" ) && len( trim( meta.permalink ) ) ) {
 			return fromPermalink( meta.permalink, meta.fileExt ?: "" );
 		}
-
 		var ext = len( meta.fileExt ?: "" ) ? meta.fileExt : "html";
 		var path = replace( inFile, "\", "/", "all" );
 		var dir = find( "/", path ) ? reReplace( path, "/[^/]*$", "" ) : "";
 		var base = listLast( path, "/" );
 		var stem = find( ".", base ) ? reReplace( base, "\.[^.]*$", "" ) : base;
+		var keepsDefault = stem == "index" || ( stem == "404" && !len( dir ) );
+		if ( len( meta.pattern ?: "" ) && !keepsDefault ) {
+			return fromPermalink( expandPattern( inFile, meta ), meta.fileExt ?: "" );
+		}
 		var hasSlug = len( meta.slug ?: "" );
 		var name = hasSlug ? meta.slug : stem;
 		var prefix = len( dir ) ? dir & "/" : "";
@@ -24,6 +27,40 @@ class {
 			return { permalink: "/404.html", outFile: "404.html", fileExt: ext };
 		}
 		return { permalink: "/" & prefix & name & "/", outFile: prefix & name & "/index.html", fileExt: ext };
+	}
+
+	private function expandPattern( required string inFile, required struct meta ) {
+		var path = replace( inFile, "\", "/", "all" );
+		var base = listLast( path, "/" );
+		var name = find( ".", base ) ? reReplace( base, "\.[^.]*$", "" ) : base;
+		var slug = len( meta.slug ?: "" ) ? meta.slug : reReplace( name, "^[0-9]{4}-[0-9]{2}-[0-9]{2}-", "" );
+		var title = isSimpleValue( meta.title ?: "" ) ? trim( meta.title ?: "" ) : "";
+		var tokens = {
+			"year": dateTimeFormat( meta.date, "yyyy" ),
+			"month": dateTimeFormat( meta.date, "MM" ),
+			"day": dateTimeFormat( meta.date, "dd" ),
+			"slug": slug,
+			"name": name,
+			"title": len( title ) ? cleanSlug( title ) : slug,
+			"dir": find( "/", path ) ? reReplace( path, "/[^/]*$", "" ) : ""
+		};
+		var result = "";
+		var rest = meta.pattern;
+		var match = reFind( ":([A-Za-z]+)", rest, 1, true );
+		while ( match.pos[ 1 ] ) {
+			var token = mid( rest, match.pos[ 2 ], match.len[ 2 ] );
+			if ( !structKeyExists( tokens, token ) ) {
+				throw( type = "ssg.ConfigError", message = "permalink pattern ""#meta.pattern#"" has an unknown token :#token#" );
+			}
+			result &= mid( rest, 1, match.pos[ 1 ] - 1 ) & tokens[ token ];
+			rest = mid( rest, match.pos[ 1 ] + match.len[ 1 ], len( rest ) );
+			match = reFind( ":([A-Za-z]+)", rest, 1, true );
+		}
+		return reReplace( result & rest, "/{2,}", "/", "all" );
+	}
+
+	function cleanSlug( required string text ) {
+		return reReplace( reReplace( slugify( text ), "-{2,}", "-", "all" ), "^-+|-+$", "", "all" );
 	}
 
 	function fromPermalink( required string permalink, string fileExt = "" ) {

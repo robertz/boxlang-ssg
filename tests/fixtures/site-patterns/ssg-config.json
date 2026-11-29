@@ -1,0 +1,1 @@
+{ "permalinks": { "post": "/:year/:month/:slug/", "page": "/pages/:dir/:title/" } }

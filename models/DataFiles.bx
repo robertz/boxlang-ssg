@@ -1,0 +1,179 @@
+class {
+
+	variables.extensions = [ "yml", "yaml", "csv" ];
+
+	/**
+	 * JSON files are loaded exactly as 1.0 did: in directoryList order, a later file with the same key replacing an
+	 * earlier one. The other formats are new: one beside a JSON file of the same key is skipped with a warning (1.0
+	 * ignored it), and two of them with the same key are an error.
+	 */
+	function load( required string root, required array errors, array warnings = [] ){
+		var global  = {};
+		var dataDir = root & "/_data";
+		if ( !directoryExists( dataDir ) ) {
+			return global;
+		}
+		var jsonSources = {};
+		for ( var absolute in directoryList( dataDir, true, "path", "*.json" ) ) {
+			var relative = absolute.replace( "\", "/", "all" ).mid( len( dataDir ) + 2, len( absolute ) );
+			jsonSources[ keyPathOf( relative ) ] = relative;
+			store( global, absolute, relative, errors );
+		}
+
+		var sources = {};
+		var found   = directoryList( dataDir, true, "path", "", "", "file" )
+			.map( ( absolute ) => absolute.replace( "\", "/", "all" ) )
+			.filter( ( absolute ) => isDataFile( absolute ) )
+			.sort( "text" );
+		for ( var absolute in found ) {
+			var relative = absolute.mid( len( dataDir ) + 2, len( absolute ) );
+			var keyPath  = keyPathOf( relative );
+			var dataKey  = keyPath.replace( "/", ".", "all" );
+			if ( jsonSources.keyExists( keyPath ) ) {
+				warnings.append( {
+					file    : "_data/" & relative,
+					message : "_data/#jsonSources[ keyPath ]# and _data/#relative# both define the data key ""#dataKey#""; using _data/#jsonSources[ keyPath ]#"
+				} );
+				continue;
+			}
+			if ( sources.keyExists( keyPath ) ) {
+				errors.append( {
+					file    : "_data/" & relative,
+					message : "_data/#sources[ keyPath ]# and _data/#relative# both define the data key ""#dataKey#"""
+				} );
+				continue;
+			}
+			sources[ keyPath ] = relative;
+			store( global, absolute, relative, errors );
+		}
+		return global;
+	}
+
+	private function keyPathOf( required string relative ){
+		return relative.reReplace( "[^/]*$", "" ) & relative.listLast( "/" ).listFirst( "." );
+	}
+
+	private function store( required struct global, required string absolute, required string relative, required array errors ){
+		var parts  = relative.listToArray( "/" );
+		var stem   = parts.last().listFirst( "." );
+		var target = global;
+		for ( var i = 1; i < parts.len(); i++ ) {
+			if ( !target.keyExists( parts[ i ] ) ) {
+				target[ parts[ i ] ] = {};
+			}
+			target = target[ parts[ i ] ];
+		}
+		try {
+			target[ stem ] = read( absolute );
+		} catch ( any e ) {
+			errors.append( { file : "_data/" & relative, message : e.message } );
+		}
+	}
+
+	private function isDataFile( required string path ){
+		return path.contains( "." ) && extensions.findNoCase( listLast( path, "." ) ) > 0;
+	}
+
+	function read( required string absolute ){
+		var extension = lCase( listLast( absolute, "." ) );
+		var text      = fileRead( absolute, "utf-8" );
+		if ( extension == "json" ) {
+			try {
+				return jsonDeserialize( text );
+			} catch ( any e ) {
+				throw( type = "ssg.DataError", message = "Invalid JSON: " & e.message );
+			}
+		}
+		if ( extension == "csv" ) {
+			try {
+				return parseCsv( text );
+			} catch ( any e ) {
+				throw( type = "ssg.DataError", message = "Invalid CSV: " & e.message );
+			}
+		}
+		if ( !len( trim( text ) ) ) {
+			return {};
+		}
+		try {
+			return yamlDeserialize( text );
+		} catch ( any e ) {
+			throw( type = "ssg.DataError", message = "Invalid YAML: " & e.message );
+		}
+	}
+
+	function parseCsv( required string text ){
+		var records = csvRecords( text );
+		while ( records.len() && records.last().len() == 1 && !len( records.last()[ 1 ] ) ) {
+			records.deleteAt( records.len() );
+		}
+		if ( !records.len() ) {
+			return [];
+		}
+		var header = records[ 1 ];
+		var rows   = [];
+		for ( var r = 2; r <= records.len(); r++ ) {
+			var fields = records[ r ];
+			if ( fields.len() != header.len() ) {
+				throw( message = "row #r# has #fields.len()# fields, the header has #header.len()#" );
+			}
+			var row = [:];
+			for ( var c = 1; c <= header.len(); c++ ) {
+				row[ header[ c ] ] = fields[ c ];
+			}
+			rows.append( row );
+		}
+		return rows;
+	}
+
+	private function csvRecords( required string text ){
+		var source = text.len() && text.left( 1 ) == char( 65279 ) ? text.mid( 2, text.len() ) : text;
+		source     = source.replace( char( 13 ) & char( 10 ), char( 10 ), "all" );
+		var quote  = """";
+		var records = [];
+		var fields  = [];
+		var field   = createObject( "java", "java.lang.StringBuilder" ).init();
+		var quoted  = false;
+		var i       = 1;
+		var length  = source.len();
+		if ( !length ) {
+			return records;
+		}
+		while ( i <= length ) {
+			var ch = source.mid( i, 1 );
+			if ( quoted ) {
+				if ( ch == quote ) {
+					if ( i < length && source.mid( i + 1, 1 ) == quote ) {
+						field.append( quote );
+						i++;
+					} else {
+						quoted = false;
+					}
+				} else {
+					field.append( ch );
+				}
+			} else if ( ch == quote ) {
+				quoted = true;
+			} else if ( ch == "," ) {
+				fields.append( field.toString() );
+				field.setLength( 0 );
+			} else if ( ch == char( 10 ) ) {
+				fields.append( field.toString() );
+				records.append( fields );
+				fields = [];
+				field.setLength( 0 );
+			} else {
+				field.append( ch );
+			}
+			i++;
+		}
+		if ( quoted ) {
+			throw( message = "unterminated quoted field" );
+		}
+		if ( source.right( 1 ) != char( 10 ) ) {
+			fields.append( field.toString() );
+			records.append( fields );
+		}
+		return records;
+	}
+
+}

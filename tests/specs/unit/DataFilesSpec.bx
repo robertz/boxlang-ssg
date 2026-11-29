@@ -1,0 +1,152 @@
+class extends="testbox.system.BaseSpec" {
+
+	function beforeAll(){
+		variables.nl   = char( 10 );
+		variables.crlf = char( 13 ) & char( 10 );
+		variables.root = expandPath( "/tests/tmp/datafiles" );
+	}
+
+	function afterAll(){
+		if ( directoryExists( root ) ) {
+			directoryDelete( root, true );
+		}
+	}
+
+	private function siteWith( required struct files ){
+		if ( directoryExists( root ) ) {
+			directoryDelete( root, true );
+		}
+		directoryCreate( root & "/_data", true );
+		for ( var path in files ) {
+			var absolute = root & "/_data/" & path;
+			directoryCreate( getDirectoryFromPath( absolute ), true, true );
+			fileWrite( absolute, files[ path ] );
+		}
+		return root;
+	}
+
+	function run(){
+		describe( "DataFiles.parseCsv", () => {
+			beforeEach( () => {
+				variables.data = new models.DataFiles();
+			} );
+
+			it( "keys each row after the first by the header row and keeps values as strings", () => {
+				var rows = data.parseCsv( "name,qty" & nl & "apple,3" & nl & "pear,10" & nl );
+				expect( rows ).toBe( [ { "name" : "apple", "qty" : "3" }, { "name" : "pear", "qty" : "10" } ] );
+				expect( isInstanceOf( rows[ 1 ].qty, "java.lang.String" ) ).toBeTrue();
+				expect( rows[ 1 ].keyArray() ).toBe( [ "name", "qty" ] );
+			} );
+
+			it( "handles quoted fields with embedded commas, doubled quotes and newlines", () => {
+				var rows = data.parseCsv( "a,b,c" & nl & """x, y"",""say """"hi"""""",""line1" & nl & "line2""" & nl );
+				expect( rows.len() ).toBe( 1 );
+				expect( rows[ 1 ].a ).toBe( "x, y" );
+				expect( rows[ 1 ].b ).toBe( "say ""hi""" );
+				expect( rows[ 1 ].c ).toBe( "line1" & nl & "line2" );
+			} );
+
+			it( "accepts CRLF line endings and a missing final newline", () => {
+				expect( data.parseCsv( "a,b" & crlf & "1,2" & crlf & "3,4" ) ).toBe( [ { "a" : "1", "b" : "2" }, { "a" : "3", "b" : "4" } ] );
+			} );
+
+			it( "ignores a blank trailing line", () => {
+				expect( data.parseCsv( "a,b" & crlf & "1,2" & crlf & crlf ) ).toBe( [ { "a" : "1", "b" : "2" } ] );
+				expect( data.parseCsv( "a" & nl & "1" & nl & nl ) ).toBe( [ { "a" : "1" } ] );
+			} );
+
+			it( "keeps empty fields as empty strings", () => {
+				expect( data.parseCsv( "a,b,c" & nl & ",," & nl ) ).toBe( [ { "a" : "", "b" : "", "c" : "" } ] );
+			} );
+
+			it( "returns no rows for a header-only or empty file", () => {
+				expect( data.parseCsv( "a,b" & nl ) ).toBe( [] );
+				expect( data.parseCsv( "" ) ).toBe( [] );
+			} );
+
+			it( "rejects an unterminated quoted field and a row with the wrong number of fields", () => {
+				expect( () => data.parseCsv( "a" & nl & """open" & nl ) ).toThrow( regex = "unterminated" );
+				expect( () => data.parseCsv( "a,b" & nl & "1,2,3" & nl ) ).toThrow( regex = "row 2 has 3 fields" );
+			} );
+		} );
+
+		describe( "DataFiles.load", () => {
+			it( "loads .json, .yml, .yaml and .csv nested by folder", () => {
+				var site = siteWith( {
+					"site.json"         : "{ ""name"": ""J"" }",
+					"menu.yml"          : "- home" & nl & "- about" & nl,
+					"team/people.yaml"  : "lead: Ann" & nl,
+					"team/deep/rows.csv" : "id,label" & nl & "1,One" & nl
+				} );
+				var errors = [];
+				var global = new models.DataFiles().load( site, errors );
+				expect( errors ).toBeEmpty();
+				expect( global.site.name ).toBe( "J" );
+				expect( global.menu ).toBe( [ "home", "about" ] );
+				expect( global.team.people.lead ).toBe( "Ann" );
+				expect( global.team.deep.rows ).toBe( [ { "id" : "1", "label" : "One" } ] );
+			} );
+
+			it( "ignores other files in _data", () => {
+				var errors = [];
+				var global = new models.DataFiles().load( siteWith( { ".gitkeep" : "", "notes.txt" : "x", "a.json" : "1" } ), errors );
+				expect( errors ).toBeEmpty();
+				expect( global.keyArray() ).toBe( [ "a" ] );
+			} );
+
+			it( "reports two files resolving to the same key as one error naming both", () => {
+				var errors = [];
+				new models.DataFiles().load( siteWith( { "a.yaml" : "{}", "a.yml" : "x: 1", "sub/b.yaml" : "y: 1", "sub/b.csv" : "z" } ), errors );
+				expect( errors.len() ).toBe( 2 );
+				expect( errors[ 1 ].file ).toBe( "_data/a.yml" );
+				expect( errors[ 1 ].message ).toInclude( "_data/a.yaml" );
+				expect( errors[ 1 ].message ).toInclude( "_data/a.yml" );
+				expect( errors[ 2 ].message ).toInclude( "_data/sub/b.csv" );
+				expect( errors[ 2 ].message ).toInclude( "_data/sub/b.yaml" );
+			} );
+
+			it( "keeps the JSON file and warns naming both when a .yml, .yaml or .csv file has the same key", () => {
+				var errors   = [];
+				var warnings = [];
+				var global   = new models.DataFiles().load(
+					siteWith( { "people.json" : "[ ""json"" ]", "people.csv" : "name" & nl & "csv" & nl, "team/lead.json" : "{ ""from"": ""json"" }", "team/lead.yml" : "from: yaml" & nl } ),
+					errors,
+					warnings
+				);
+				expect( errors ).toBeEmpty();
+				expect( global.people ).toBe( [ "json" ] );
+				expect( global.team.lead.from ).toBe( "json" );
+				expect( warnings.len() ).toBe( 2 );
+				expect( warnings.map( ( w ) => w.file ) ).toBe( [ "_data/people.csv", "_data/team/lead.yml" ] );
+				expect( warnings[ 1 ].message ).toInclude( "_data/people.json" );
+				expect( warnings[ 1 ].message ).toInclude( "_data/people.csv" );
+				expect( warnings[ 2 ].message ).toInclude( "_data/team/lead.json" );
+				expect( warnings[ 2 ].message ).toInclude( "_data/team/lead.yml" );
+			} );
+
+			it( "loads two JSON files with the same key as 1.0 did: the later one in directory order wins, no error", () => {
+				var site   = siteWith( { "x.json" : "{ ""from"": ""x"" }", "x.backup.json" : "{ ""from"": ""backup"" }" } );
+				var errors = [];
+				var global = new models.DataFiles().load( site, errors );
+				var order  = directoryList( site & "/_data", true, "path", "*.json" ).map( ( path ) => getFileFromPath( path ) );
+				expect( errors ).toBeEmpty();
+				expect( global.keyArray() ).toBe( [ "x" ] );
+				expect( global.x.from ).toBe( order.last() == "x.json" ? "x" : "backup" );
+			} );
+
+			it( "reports parse failures naming the file and keeps loading the rest", () => {
+				var errors = [];
+				var global = new models.DataFiles().load(
+					siteWith( { "bad.json" : "{ nope", "bad2.yml" : "a: [1, 2" & nl, "bad3.csv" : "a" & nl & """x" & nl, "good.yml" : "ok: true" } ),
+					errors
+				);
+				expect( errors.map( ( e ) => e.file ) ).toBe( [ "_data/bad.json", "_data/bad2.yml", "_data/bad3.csv" ] );
+				expect( errors[ 1 ].message ).toInclude( "Invalid JSON" );
+				expect( errors[ 2 ].message ).toInclude( "Invalid YAML" );
+				expect( errors[ 3 ].message ).toInclude( "Invalid CSV" );
+				expect( global.good.ok ).toBeTrue();
+			} );
+		} );
+	}
+
+}

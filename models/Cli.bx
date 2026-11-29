@@ -46,6 +46,8 @@ class {
 				return runList( parsed );
 			case "clean":
 				return runClean( parsed );
+			case "new":
+				return runNew( parsed );
 			case "":
 				printUsage();
 				return 1;
@@ -60,8 +62,9 @@ class {
 		var parsed = {
 			command    : "",
 			positional : [],
-			options    : { source : "", verbose : false, drafts : false, port : 8080 }
+			options    : { source : "", verbose : false, drafts : false, port : 8080, watch : false, reload : true, type : "post", dir : "", draft : false }
 		};
+		var commandFlags = [];
 
 		var i = 1;
 		while ( i <= args.len() ) {
@@ -75,6 +78,27 @@ class {
 					break;
 				case "--source":
 					parsed.options.source = flagValue( args, i );
+					i++;
+					break;
+				case "--watch":
+					parsed.options.watch = true;
+					commandFlags.append( { flag : token, command : "build" } );
+					break;
+				case "--no-reload":
+					parsed.options.reload = false;
+					commandFlags.append( { flag : token, command : "serve" } );
+					break;
+				case "--draft":
+					parsed.options.draft = true;
+					commandFlags.append( { flag : token, command : "new" } );
+					break;
+				case "--type":
+				case "--dir":
+					parsed.options[ token.mid( 3, len( token ) ) ] = flagValue( args, i );
+					if ( token == "--type" && !reFind( "^[A-Za-z0-9_-]+$", parsed.options.type ) ) {
+						throw( type = "ssg.UsageError", message = "--type must contain only letters, digits, - and _, got ""#parsed.options.type#""" );
+					}
+					commandFlags.append( { flag : token, command : "new" } );
 					i++;
 					break;
 				case "--port":
@@ -96,6 +120,12 @@ class {
 					}
 			}
 			i++;
+		}
+
+		for ( var item in commandFlags ) {
+			if ( item.command != parsed.command ) {
+				throw( type = "ssg.UsageError", message = "#item.flag# only applies to #item.command#" );
+			}
 		}
 
 		return parsed;
@@ -165,8 +195,27 @@ class {
 			return 1;
 		}
 
+		var code = buildOnce( siteRoot, parsed.options );
+		if ( !parsed.options.watch ) {
+			return code;
+		}
+
+		try {
+			var config = new Config().load( siteRoot );
+		} catch ( any e ) {
+			if ( e.type != "ssg.ConfigError" ) {
+				rethrow;
+			}
+			return 2;
+		}
+		out( "Watching #siteRoot# for changes (Ctrl-C to stop)" );
+		newWatcher().watch( siteRoot, parsed.options, config, () => {} );
+		return 0;
+	}
+
+	private function buildOnce( required string siteRoot, required struct options ){
 		var started = getTickCount();
-		var result  = new Builder().build( siteRoot, parsed.options );
+		var result  = new Builder().build( siteRoot, options );
 
 		printProblems( result.warnings );
 		printProblems( result.errors );
@@ -175,13 +224,17 @@ class {
 			return 2;
 		}
 
-		if ( parsed.options.verbose ) {
+		if ( options.verbose ) {
 			for ( var path in result.written ) {
 				out( path );
 			}
 		}
 		out( "Built #result.written.len()# files in #getTickCount() - started# ms" );
 		return 0;
+	}
+
+	private function newWatcher(){
+		return new Watcher( ( line ) => out( line ) );
 	}
 
 	private function runServe( required struct parsed ){
@@ -250,6 +303,68 @@ class {
 		return 0;
 	}
 
+	private function runNew( required struct parsed ){
+		var siteRoot = resolveSiteRoot( parsed.options );
+		if ( !directoryExists( siteRoot ) ) {
+			out( "Source directory does not exist: " & siteRoot );
+			return 1;
+		}
+
+		var title = trim( parsed.positional.toList( " " ).reReplace( "\s+", " ", "all" ) );
+		if ( !len( title ) ) {
+			out( "new needs a title, e.g. boxlang module:ssg new My First Post" );
+			return 1;
+		}
+		var name = new Permalinks().cleanSlug( title );
+		if ( !len( name ) ) {
+			out( "The title ""#title#"" produces no usable file name (file names keep only a-z, 0-9 and -)" );
+			return 1;
+		}
+
+		var dir    = len( parsed.options.dir ) ? parsed.options.dir : ( parsed.options.type == "post" ? "posts" : "" );
+		var folder = createObject( "java", "java.io.File" ).init( siteRoot ).toPath().resolve( dir ).normalize().toString().replace( "\", "/", "all" );
+		if ( folder != siteRoot && !folder.startsWith( siteRoot & "/" ) ) {
+			out( "--dir ""#dir#"" must be inside the site root" );
+			return 1;
+		}
+		try {
+			var outputPath = new Config().load( siteRoot ).outputPath;
+		} catch ( any e ) {
+			if ( e.type != "ssg.ConfigError" ) {
+				rethrow;
+			}
+			printProblems( [ { file : "ssg-config.json", message : e.message } ] );
+			return 2;
+		}
+		if ( folder == outputPath || folder.startsWith( outputPath & "/" ) ) {
+			out( "--dir ""#dir#"" is inside the output directory, which every build deletes" );
+			return 1;
+		}
+
+		var relative = ( folder == siteRoot ? "" : folder.mid( len( siteRoot ) + 2, len( folder ) ) & "/" ) & name & ".md";
+		var file     = siteRoot & "/" & relative;
+		if ( fileExists( file ) ) {
+			out( "#relative# already exists" );
+			return 1;
+		}
+
+		var nl    = char( 10 );
+		var lines = [
+			"---",
+			"title: """ & title.replace( "\", "\\", "all" ).replace( """", "\""", "all" ) & """",
+			"type: " & parsed.options.type,
+			"date: " & dateTimeFormat( now(), "yyyy-MM-dd" )
+		];
+		if ( parsed.options.draft ) {
+			lines.append( "published: false" );
+		}
+		lines.append( "---" );
+		directoryCreate( getDirectoryFromPath( file ), true, true );
+		fileWrite( file, lines.toList( nl ) & nl & nl, "utf-8" );
+		out( relative );
+		return 0;
+	}
+
 	private function resolveSiteRoot( required struct options ){
 		return absolutePath( len( options.source ) ? options.source : "." );
 	}
@@ -280,6 +395,7 @@ class {
 		out( "  serve        Build, serve and rebuild on change" );
 		out( "  list         List the documents that would be built" );
 		out( "  clean        Delete the outputDir" );
+		out( "  new <title>  Create a document (default: posts/<title-slug>.md)" );
 		out( "  help         Show this message" );
 		out( "" );
 		out( "Options:" );
@@ -287,6 +403,11 @@ class {
 		out( "  --verbose        List every file written" );
 		out( "  --drafts         Include unpublished and future-dated posts" );
 		out( "  --port <n>       Port for serve (default: 8080)" );
+		out( "  --watch          build: rebuild whenever the source changes" );
+		out( "  --no-reload      serve: do not reload pages in the browser after a rebuild" );
+		out( "  --type <type>    new: front matter type (default: post)" );
+		out( "  --dir <dir>      new: folder for the file (default: posts for a post, else the site root)" );
+		out( "  --draft          new: add published: false" );
 	}
 
 	private function out( required string line ){

@@ -13,6 +13,7 @@ class {
 		variables.siteRoot    = siteRoot;
 		variables.collections = collections;
 		variables.config      = config;
+		variables.modelsDir   = getDirectoryFromPath( getCurrentTemplatePath() ).replace( "\", "/", "all" );
 
 		var appMappings = duplicate( getApplicationMetadata().mappings ?: {} );
 		appMappings[ "/__ssg_site" ] = siteRoot;
@@ -22,8 +23,21 @@ class {
 			try {
 				include "/__ssg_site/_includes/applicationHelper.bxm";
 			} catch ( any e ) {
-				throw( type = "ssg.RenderError", message = e.message, detail = "_includes/applicationHelper.bxm" );
+				var failure = describeFailure( e, "_includes/applicationHelper.bxm" );
+				throw( type = "ssg.RenderError", message = failure.message, detail = failure.file );
 			}
+		}
+
+		var pathPrefix = config.__ssg.pathPrefix ?: "";
+		var siteUrl    = config.__ssg.siteUrl ?: "";
+		var origin     = len( siteUrl ) ? siteUrl.left( len( siteUrl ) - len( pathPrefix ) ) : "";
+		var isExternal = ( required string path ) => path.reFind( "^([A-Za-z][A-Za-z0-9+.-]*:|//|##)" ) > 0;
+		var builtInRel = ( required string path ) => isExternal( path ) ? path : pathPrefix & ( path.startsWith( "/" ) ? path : "/" & path );
+		if ( !variables.keyExists( "relUrl" ) ) {
+			variables.relUrl = builtInRel;
+		}
+		if ( !variables.keyExists( "absUrl" ) ) {
+			variables.absUrl = ( required string path ) => isExternal( path ) ? path : origin & builtInRel( path );
 		}
 		return this;
 	}
@@ -37,6 +51,7 @@ class {
 		var hasView      = useIncludes && len( prc.view ?: "" ) && fileExists( variables.siteRoot & "/_includes/" & prc.view & ".bxm" );
 		var hasLayout    = useIncludes && len( prc.layout ?: "" ) && fileExists( variables.siteRoot & "/_includes/layouts/" & prc.layout & ".bxm" );
 		var isMarkup     = prc.inFile.lCase().endsWith( ".bxm" );
+		var current      = prc.inFile;
 
 		try {
 			if ( isMarkup && hasView ) {
@@ -52,16 +67,19 @@ class {
 			}
 
 			if ( hasView ) {
+				current = "_includes/#prc.view#.bxm";
 				bx:savecontent variable="renderedHtml" {
 					include "/__ssg_site/_includes/#prc.view#.bxm";
 				}
 			}
 
 			if ( hasLayout ) {
+				current = "_includes/layouts/#prc.layout#.bxm";
 				bx:savecontent variable="renderedHtml" {
 					include "/__ssg_site/_includes/layouts/#prc.layout#.bxm";
 				}
 			}
+			current = prc.inFile;
 
 			var html = trim( renderedHtml );
 			if ( ( prc.fileExt ?: "html" ) == "html" ) {
@@ -73,10 +91,38 @@ class {
 				}
 			}
 		} catch ( any e ) {
-			throw( type = "ssg.RenderError", message = e.message, detail = prc.inFile );
+			var failure = describeFailure( e, current );
+			throw( type = "ssg.RenderError", message = failure.message, detail = failure.file );
 		}
 
 		return html;
+	}
+
+	/**
+	 * tagContext lists frames innermost first, with absolute filesystem paths. The first frame inside the
+	 * site root is the file that failed. Compile errors already carry "Line: N Col: N" in their message.
+	 * With no site frame, fallback (the file being included) is reported without a line.
+	 */
+	function describeFailure( required any exception, required string fallback ){
+		var message   = exception.message ?: "";
+		var siteDir   = variables.siteRoot.replace( "\", "/", "all" );
+		var canonical = createObject( "java", "java.io.File" ).init( siteDir ).getCanonicalPath().replace( "\", "/", "all" );
+		var roots     = canonical == siteDir ? [ siteDir ] : [ siteDir, canonical ];
+		for ( var frame in ( exception.tagContext ?: [] ) ) {
+			var template = ( frame.template ?: "" ).replace( "\", "/", "all" );
+			for ( var root in roots ) {
+				if ( !template.startsWith( root & "/" ) || template.startsWith( variables.modelsDir ) ) {
+					continue;
+				}
+				var line        = val( frame.line ?: 0 );
+				var hasPosition = message.startsWith( "Error compiling [" ) && message.reFindNoCase( "\bLine: \d+" ) > 0;
+				return {
+					file    : template.mid( len( root ) + 2, len( template ) ),
+					message : message & ( line > 0 && !hasPosition ? " (line #line#)" : "" )
+				};
+			}
+		}
+		return { file : fallback, message : message };
 	}
 
 }

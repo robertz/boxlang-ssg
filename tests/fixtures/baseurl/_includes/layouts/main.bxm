@@ -1,0 +1,12 @@
+<bx:output><!DOCTYPE html>
+<html>
+<head>
+<title>#prc.title# - #config.title#</title>
+<link rel="canonical" href="#prc.absoluteUrl#">
+<link rel="stylesheet" href="#assetLink( "assets/site.css" )#">
+</head>
+<body>
+<nav><a href="#relUrl( "/" )#">Home</a> <a href="#relUrl( "about/" )#">About</a> <a href="#absUrl( "/feed.xml" )#">Feed</a></nav>
+#renderedHtml#
+</body>
+</html></bx:output>

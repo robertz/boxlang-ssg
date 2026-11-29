@@ -6,7 +6,7 @@
 			<div class="col-lg-8 col-md-12">
 				<div class="mb-3">
 					<div>
-						<bx:loop array="#prc.tags#" item="tag">
+						<bx:loop array="#isArray( prc.tags ?: "" ) ? prc.tags : []#" item="tag">
 							<span class="badge badge-secondary">#tag#</span>
 						</bx:loop>
 					</div>
@@ -20,6 +20,18 @@
 				<div class="mb-5">
 					#prc.content#
 				</div>
+				<nav class="d-flex justify-content-between mb-5">
+					<span>
+						<bx:if !prc.previous.isEmpty()>
+							<a href="#prc.previous.permalink#" class="post-previous">&larr; #prc.previous.title#</a>
+						</bx:if>
+					</span>
+					<span>
+						<bx:if !prc.next.isEmpty()>
+							<a href="#prc.next.permalink#" class="post-next">#prc.next.title# &rarr;</a>
+						</bx:if>
+					</span>
+				</nav>
 			</div>
 			<div class="col-lg-4 d-none d-lg-block d-xl-block">
 				<bx:include template="./sidebar.bxm" />

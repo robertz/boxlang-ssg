@@ -1,18 +1,21 @@
 class {
 
-	function load( required string siteRoot ){
+	function load( required string siteRoot, struct overrides = {} ){
 		var root = trimTrailingSlash( createObject( "java", "java.io.File" ).init( siteRoot ).getAbsolutePath().replace( "\", "/", "all" ) );
 		var cfg  = {
-			outputDir : "_site",
-			passthru  : [],
-			ignore    : [],
-			minify    : false,
-			tidyHtml  : false
+			outputDir  : "_site",
+			passthru   : [],
+			ignore     : [],
+			minify     : false,
+			tidyHtml   : false,
+			baseUrl    : "",
+			permalinks : {},
+			taxonomies : []
 		};
 
 		var configFile = root & "/ssg-config.json";
+		var userConfig = {};
 		if ( fileExists( configFile ) ) {
-			var userConfig = "";
 			try {
 				userConfig = jsonDeserialize( fileRead( configFile, "utf-8" ) );
 			} catch ( any e ) {
@@ -23,8 +26,17 @@ class {
 			}
 			cfg.append( userConfig );
 		}
+		cfg.append( overrides );
 
 		validateTypes( cfg );
+		// 1.0 templates could read custom siteUrl/pathPrefix keys from config, so the engine keeps its own copy
+		var urls = parseBaseUrl( cfg.baseUrl );
+		cfg[ "__ssg" ] = urls;
+		for ( var key in urls ) {
+			if ( !userConfig.keyArray().some( ( name ) => compareNoCase( name, key ) == 0 ) ) {
+				cfg[ key ] = urls[ key ];
+			}
+		}
 
 		var outputPath = resolveOutputPath( root, cfg.outputDir );
 
@@ -45,7 +57,7 @@ class {
 	}
 
 	private function validateTypes( required struct cfg ){
-		for ( var key in [ "outputDir", "passthru", "ignore", "minify", "tidyHtml" ] ) {
+		for ( var key in [ "outputDir", "passthru", "ignore", "minify", "tidyHtml", "baseUrl", "permalinks", "taxonomies" ] ) {
 			if ( !cfg.keyExists( key ) ) {
 				throw( type = "ssg.ConfigError", message = "ssg-config.json: #key# must not be null" );
 			}
@@ -63,6 +75,37 @@ class {
 				throw( type = "ssg.ConfigError", message = "ssg-config.json: #key# must be true or false" );
 			}
 		}
+		var patterns = cfg.permalinks;
+		if ( !isStruct( patterns ) || patterns.keyArray().some( ( type ) => !patterns.keyExists( type ) || !isString( patterns[ type ] ) ) ) {
+			throw( type = "ssg.ConfigError", message = "ssg-config.json: permalinks must be an object mapping type names to permalink pattern strings" );
+		}
+		if ( !isArray( cfg.taxonomies ) || cfg.taxonomies.some( ( name ) => !isString( name ) || !len( trim( name ) ) ) ) {
+			throw( type = "ssg.ConfigError", message = "ssg-config.json: taxonomies must be an array of front matter key names" );
+		}
+	}
+
+	private function parseBaseUrl( required any baseUrl ){
+		var invalid = "ssg-config.json: baseUrl must be an http:// or https:// URL or a path starting with a single /, without ? or ##";
+		if ( !isString( baseUrl ) ) {
+			throw( type = "ssg.ConfigError", message = invalid );
+		}
+		if ( !len( baseUrl ) ) {
+			return { pathPrefix : "", siteUrl : "" };
+		}
+		if ( baseUrl.find( "?" ) || baseUrl.find( "##" ) ) {
+			throw( type = "ssg.ConfigError", message = invalid );
+		}
+		var origin = "";
+		var path   = baseUrl;
+		var parts  = baseUrl.reFindNoCase( "^(https?://[^/]+)(.*)$", 1, true );
+		if ( parts.pos[ 1 ] ) {
+			origin = baseUrl.mid( parts.pos[ 2 ], parts.len[ 2 ] );
+			path   = parts.len[ 3 ] ? baseUrl.mid( parts.pos[ 3 ], parts.len[ 3 ] ) : "";
+		} else if ( !baseUrl.startsWith( "/" ) || baseUrl.startsWith( "//" ) ) {
+			throw( type = "ssg.ConfigError", message = invalid );
+		}
+		var prefix = trimTrailingSlash( path );
+		return { pathPrefix : prefix, siteUrl : len( origin ) ? origin & prefix : "" };
 	}
 
 	private function isString( required any value ){

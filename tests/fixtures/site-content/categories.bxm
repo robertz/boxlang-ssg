@@ -1,0 +1,9 @@
+<!---
+title: Category
+excludeFromCollections: true
+permalink: /category/{{cat}}/
+pagination:
+  alias: cat
+  data: collections.taxonomies.categories.terms
+--->
+<p>cat</p>

@@ -1,27 +1,62 @@
 class extends="testbox.system.BaseSpec" {
 
 	function beforeAll(){
-		variables.root = expandPath( "/tests/tmp" ) & "/starter";
-		if ( directoryExists( variables.root ) ) {
-			directoryDelete( variables.root, true );
-		}
-		directoryCreate( variables.root, true );
-		directoryCopy( expandPath( "/" ) & "starter", variables.root, true );
-		var siteDir = variables.root & "/_site";
-		if ( directoryExists( siteDir ) ) {
-			directoryDelete( siteDir, true );
-		}
+		variables.root   = copyStarter( "starter" );
 		variables.result = new models.Builder().build( variables.root, { source : "", verbose : false, drafts : false, port : 8080 } );
+
+		variables.prefixedRoot = copyStarter( "starter-prefixed" );
+		var configFile         = variables.prefixedRoot & "/ssg-config.json";
+		var siteConfig         = jsonDeserialize( fileRead( configFile, "utf-8" ) );
+		siteConfig.baseUrl     = "https://example.com/blog/";
+		fileWrite( configFile, jsonSerialize( siteConfig ), "utf-8" );
+		variables.prefixedResult = new models.Builder().build( variables.prefixedRoot, { source : "", verbose : false, drafts : false, port : 8080 } );
 	}
 
 	function afterAll(){
-		if ( directoryExists( variables.root ) ) {
-			directoryDelete( variables.root, true );
+		for ( var dir in [ variables.root, variables.prefixedRoot ] ) {
+			if ( directoryExists( dir ) ) {
+				directoryDelete( dir, true );
+			}
 		}
 	}
 
+	private function copyStarter( required string name ){
+		var target = expandPath( "/tests/tmp" ) & "/" & name;
+		if ( directoryExists( target ) ) {
+			directoryDelete( target, true );
+		}
+		directoryCreate( target, true );
+		directoryCopy( expandPath( "/" ) & "starter", target, true );
+		if ( directoryExists( target & "/_site" ) ) {
+			directoryDelete( target & "/_site", true );
+		}
+		return target;
+	}
+
+	private function readFrom( required string siteRoot, required string path ){
+		return fileRead( siteRoot & "/_site/" & path, "utf-8" );
+	}
+
+	private function feedEntries( required any feed ){
+		return xmlSearch( feed, "/*[local-name()='feed']/*[local-name()='entry']" );
+	}
+
+	private function childText( required any node, required string name ){
+		var found = xmlSearch( node, "*[local-name()='#name#']" );
+		return found.len() ? found[ 1 ].xmlText : "";
+	}
+
+	private function childAttribute( required any node, required string name, required string attribute ){
+		var found = xmlSearch( node, "*[local-name()='#name#']" );
+		return found.len() ? found[ 1 ].xmlAttributes[ attribute ] ?: "" : "";
+	}
+
+	private function sitemapLocs( required string siteRoot ){
+		return xmlSearch( xmlParse( readFrom( siteRoot, "sitemap.xml" ) ), "//*[local-name()='loc']" ).map( ( node ) => node.xmlText );
+	}
+
 	private function read( required string path ){
-		return fileRead( variables.root & "/_site/" & path, "utf-8" );
+		return readFrom( variables.root, path );
 	}
 
 	private function localTarget( required string link ){
@@ -78,6 +113,109 @@ class extends="testbox.system.BaseSpec" {
 				}
 				expect( read( "tag/boxlang/index.html" ) ).toInclude( "href=""/posts/hello-world/""" );
 				expect( read( "tag/boxlang/index.html" ) ).toInclude( "href=""/posts/second-post/""" );
+			} );
+
+			it( "writes an Atom feed of the posts, newest first, with RFC 3339 dates and excerpts", () => {
+				expect( variables.result.written ).toInclude( "feed.xml" );
+				var feed = xmlParse( read( "feed.xml" ) );
+				expect( feed.xmlRoot.xmlName ).toBe( "feed" );
+				expect( feed.xmlRoot.xmlAttributes.xmlns ).toBe( "http://www.w3.org/2005/Atom" );
+				expect( childText( feed.xmlRoot, "title" ) ).toBe( "My awesome site" );
+				var entries = feedEntries( feed );
+				expect( entries.map( ( entry ) => childText( entry, "title" ) ) ).toBe( [ "A Second Post", "Hello World" ] );
+				expect( entries.map( ( entry ) => childAttribute( entry, "link", "href" ) ) ).toBe( [ "/posts/second-post/", "/posts/hello-world/" ] );
+				var offsetDateTime = createObject( "java", "java.time.OffsetDateTime" );
+				var updated        = [ childText( feed.xmlRoot, "updated" ) ];
+				updated.append( entries.map( ( entry ) => childText( entry, "updated" ) ), true );
+				for ( var stamp in updated ) {
+					expect( stamp ).toMatch( "^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})$" );
+					expect( offsetDateTime.parse( stamp ).getYear() ).toBe( 2026 );
+				}
+				expect( childText( entries[ 1 ], "updated" ) ).toMatch( "^2026-02-01T" );
+				expect( childText( entries[ 2 ], "summary" ) ).toInclude( "<p>Welcome to your new site." );
+			} );
+
+			it( "writes a sitemap listing every HTML page except the 404 page", () => {
+				expect( variables.result.written ).toInclude( "sitemap.xml" );
+				var expected = variables.result.written
+					.filter( ( path ) => path.right( 5 ) == ".html" && path != "404.html" )
+					.map( ( path ) => "/" & path.reReplace( "index\.html$", "" ) )
+					.sort( "text" );
+				expect( sitemapLocs( variables.root ).sort( "text" ) ).toBe( expected );
+				expect( expected ).toInclude( "/posts/hello-world/" );
+				expect( expected ).toInclude( "/tag/news/" );
+			} );
+
+			it( "links the feed from the layout and keeps feed and sitemap out of collections", () => {
+				expect( read( "index.html" ) ).toInclude( "<link rel=""alternate"" type=""application/atom+xml"" title=""My awesome site"" href=""/feed.xml"">" );
+				expect( sitemapLocs( variables.root ).filter( ( loc ) => loc.reFind( "\.xml$|404" ) ) ).toBeEmpty();
+			} );
+
+			it( "shows excerpts on the home page and previous/next links on posts", () => {
+				expect( read( "index.html" ) ).toInclude( "<p>Welcome to your new site." );
+				var older = read( "posts/hello-world/index.html" );
+				var newer = read( "posts/second-post/index.html" );
+				expect( older ).toInclude( "<a href=""/posts/second-post/"" class=""post-next"">" );
+				expect( older ).notToInclude( "post-previous" );
+				expect( newer ).toInclude( "<a href=""/posts/hello-world/"" class=""post-previous"">" );
+				expect( newer ).notToInclude( "post-next" );
+			} );
+
+			it( "builds with zero errors after the new command adds a post without tags", () => {
+				var siteRoot = copyStarter( "starter-new" );
+				try {
+					var cli = prepareMock( new models.Cli() );
+					cli.$( "out" );
+					expect( cli.run( [ "new", "My", "First", "Post", "--source", siteRoot ] ) ).toBe( 0 );
+					expect( fileExists( siteRoot & "/posts/my-first-post.md" ) ).toBeTrue();
+					var built = new models.Builder().build( siteRoot, { source : "", verbose : false, drafts : false, port : 8080 } );
+					expect( built.errors ).toBeEmpty( jsonSerialize( built.errors ) );
+					expect( built.written ).toInclude( "posts/my-first-post/index.html" );
+				} finally {
+					directoryDelete( siteRoot, true );
+				}
+			} );
+
+			it( "builds under baseUrl https://example.com/blog/ with no errors or warnings", () => {
+				expect( variables.prefixedResult.errors ).toBeEmpty();
+				expect( variables.prefixedResult.warnings ).toBeEmpty();
+				expect( variables.prefixedResult.written ).toInclude( "index.html" );
+				expect( variables.prefixedResult.written ).toInclude( "feed.xml" );
+			} );
+
+			it( "uses absolute https://example.com/blog/ links in the feed and sitemap under baseUrl", () => {
+				var feed  = xmlParse( readFrom( variables.prefixedRoot, "feed.xml" ) );
+				var links = xmlSearch( feed, "//*[local-name()='link']" ).map( ( node ) => node.xmlAttributes.href );
+				links.append( xmlSearch( feed, "//*[local-name()='id']" ).map( ( node ) => node.xmlText ), true );
+				expect( links.len() ).toBeGT( 4 );
+				expect( links.filter( ( link ) => !link.startsWith( "https://example.com/blog/" ) ) ).toBeEmpty();
+				expect( links ).toInclude( "https://example.com/blog/feed.xml" );
+				expect( links ).toInclude( "https://example.com/blog/posts/hello-world/" );
+				var locs = sitemapLocs( variables.prefixedRoot );
+				expect( locs ).toInclude( "https://example.com/blog/" );
+				expect( locs.filter( ( loc ) => !loc.startsWith( "https://example.com/blog/" ) ) ).toBeEmpty();
+			} );
+
+			it( "prefixes every internal href and src with /blog/ under baseUrl, and each resolves to a written file", () => {
+				var checked = 0;
+				var problems = [];
+				for ( var page in variables.prefixedResult.written.filter( ( path ) => path.right( 5 ) == ".html" ) ) {
+					var html = readFrom( variables.prefixedRoot, page );
+					for ( var attr in html.reMatch( "(href|src)=""/[^/""][^""]*""|(href|src)=""/""" ) ) {
+						var link = attr.reReplace( "^[a-z]+=""(.*)""$", "\1" );
+						checked++;
+						if ( !link.startsWith( "/blog/" ) ) {
+							problems.append( page & ": " & link & " has no /blog/ prefix" );
+							continue;
+						}
+						var target = localTarget( link.mid( 6, link.len() ) );
+						if ( !fileExists( variables.prefixedRoot & "/_site/" & target ) ) {
+							problems.append( page & ": " & link );
+						}
+					}
+				}
+				expect( problems ).toBeEmpty( problems.toList( "; " ) );
+				expect( checked ).toBeGT( 0 );
 			} );
 		} );
 	}

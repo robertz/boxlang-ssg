@@ -1,6 +1,7 @@
 class extends="testbox.system.BaseSpec" {
 
 	function beforeAll(){
+		variables.nl = char( 10 );
 		variables.root = expandPath( "/tests/tmp/site-collections" );
 		if ( directoryExists( root ) ) {
 			directoryDelete( root, true );
@@ -33,10 +34,73 @@ class extends="testbox.system.BaseSpec" {
 		directoryCreate( badTypeRoot, true );
 		fileWrite( badTypeRoot & "/listtype.md", "---" & nl & "type:" & nl & "  - a" & nl & "  - b" & nl & "---" & nl & "Body" & nl );
 		fileWrite( badTypeRoot & "/good.md", "---" & nl & "title: Good" & nl & "---" & nl & "Good body" & nl );
+
+		variables.baseUrlRoots = {};
+		for ( var name in [ "absolute", "path", "none" ] ) {
+			var target = expandPath( "/tests/tmp/site-baseurl-" & name );
+			if ( directoryExists( target ) ) {
+				directoryDelete( target, true );
+			}
+			directoryCreate( target, true );
+			directoryCopy( expandPath( "/tests/fixtures/baseurl" ), target, true );
+			baseUrlRoots[ name ] = target;
+		}
+		fileWrite( baseUrlRoots.path & "/ssg-config.json", "{ ""baseUrl"": ""/repo"", ""title"": ""Base Site"" }" );
+		fileWrite( baseUrlRoots.none & "/ssg-config.json", "{ ""title"": ""Base Site"" }" );
+
+		variables.featureRoots = {};
+		for ( var name in [ "site-defaults", "site-filedates", "site-patterns" ] ) {
+			featureRoots[ name ] = copyToTmp( name );
+		}
+		featureRoots[ "site-patterns-prefixed" ] = copyToTmp( "site-patterns", "site-patterns-prefixed" );
+		fileWrite(
+			featureRoots[ "site-patterns-prefixed" ] & "/ssg-config.json",
+			"{ ""baseUrl"": ""/repo"", ""permalinks"": { ""post"": ""/:year/:month/:slug/"" } }"
+		);
+		for ( var path in directoryList( featureRoots[ "site-filedates" ], true, "path", "*.md" ) ) {
+			createObject( "java", "java.io.File" ).init( path ).setLastModified( parseDateTime( "2022-01-01" ).getTime() );
+		}
+
+		var defaultErrors = expandPath( "/tests/tmp/site-defaults-errors" );
+		featureRoots[ "site-defaults-errors" ] = defaultErrors;
+		recreate( defaultErrors );
+		directoryCreate( defaultErrors & "/bad" );
+		directoryCreate( defaultErrors & "/dup" );
+		directoryCreate( defaultErrors & "/list" );
+		fileWrite( defaultErrors & "/bad/_defaults.yml", "a: [1, 2" & nl );
+		fileWrite( defaultErrors & "/bad/page.md", "---" & nl & "title: Bad" & nl & "---" & nl & "x" & nl );
+		fileWrite( defaultErrors & "/dup/_defaults.yml", "a: 1" & nl );
+		fileWrite( defaultErrors & "/dup/_defaults.json", "{ ""a"": 2 }" );
+		fileWrite( defaultErrors & "/dup/one.md", "---" & nl & "title: One" & nl & "---" & nl & "x" & nl );
+		fileWrite( defaultErrors & "/dup/two.md", "---" & nl & "title: Two" & nl & "---" & nl & "x" & nl );
+		fileWrite( defaultErrors & "/list/_defaults.yml", "- a" & nl & "- b" & nl );
+		fileWrite( defaultErrors & "/list/page.md", "x" & nl );
+		fileWrite( defaultErrors & "/good.md", "---" & nl & "title: Good" & nl & "---" & nl & "x" & nl );
+
+		var badToken = expandPath( "/tests/tmp/site-pattern-token" );
+		featureRoots[ "site-pattern-token" ] = badToken;
+		recreate( badToken );
+		fileWrite( badToken & "/ssg-config.json", "{ ""permalinks"": { ""page"": ""/:year/:nope/"" } }" );
+		fileWrite( badToken & "/x.md", "---" & nl & "title: X" & nl & "---" & nl & "x" & nl );
+		fileWrite( badToken & "/y.md", "---" & nl & "title: Y" & nl & "type: other" & nl & "---" & nl & "y" & nl );
+	}
+
+	private function recreate( required string dir ){
+		if ( directoryExists( dir ) ) {
+			directoryDelete( dir, true );
+		}
+		directoryCreate( dir, true );
+	}
+
+	private function copyToTmp( required string fixture, string name = fixture ){
+		var target = expandPath( "/tests/tmp/" & name );
+		recreate( target );
+		directoryCopy( expandPath( "/tests/fixtures/" & fixture ), target, true );
+		return target;
 	}
 
 	function afterAll(){
-		for ( var dir in [ root, errorRoot, mergeRoot, badTypeRoot ] ) {
+		for ( var dir in [ root, errorRoot, mergeRoot, badTypeRoot ].append( baseUrlRoots.valueArray(), true ).append( featureRoots.valueArray(), true ) ) {
 			if ( directoryExists( dir ) ) {
 				directoryDelete( dir, true );
 			}
@@ -46,6 +110,17 @@ class extends="testbox.system.BaseSpec" {
 	private function loadSite( required string siteRoot, boolean drafts = false ){
 		var cfg = new models.Config().load( siteRoot );
 		return new models.Site().load( cfg, { source: "", verbose: false, drafts: drafts, port: 8080 } );
+	}
+
+	private function writeSite( required string name, required struct files ){
+		var target = expandPath( "/tests/tmp/" & name );
+		recreate( target );
+		featureRoots[ name ] = target;
+		for ( var path in files ) {
+			directoryCreate( getDirectoryFromPath( target & "/" & path ), true, true );
+			fileWrite( target & "/" & path, files[ path ] );
+		}
+		return target;
 	}
 
 	private function byFile( required struct site, required string inFile ){
@@ -173,6 +248,408 @@ class extends="testbox.system.BaseSpec" {
 				expect( site.errors[ 1 ].file ).toBe( "listtype.md" );
 				expect( site.errors[ 1 ].message ).toInclude( "type" );
 				expect( files( site.templates ) ).toBe( [ "good.md" ] );
+			} );
+
+			it( "prefixes permalink with pathPrefix but leaves outFile alone, and sets absoluteUrl from siteUrl", () => {
+				var site  = loadSite( baseUrlRoots.absolute );
+				var about = byFile( site, "about.md" );
+				expect( site.errors ).toBeEmpty();
+				expect( about.permalink ).toBe( "/repo/about/" );
+				expect( about.outFile ).toBe( "about/index.html" );
+				expect( about.absoluteUrl ).toBe( "https://user.github.io/repo/about/" );
+				expect( byFile( site, "feed.bxm" ).permalink ).toBe( "/repo/feed.xml" );
+				expect( byFile( site, "feed.bxm" ).outFile ).toBe( "feed.xml" );
+				expect( site.collections.post.map( ( prc ) => prc.permalink ) ).toBe( [ "/repo/posts/three/", "/repo/posts/two/", "/repo/posts/one/" ] );
+			} );
+
+			it( "prefixes every pagination href, paged items and generated page permalinks exactly once", () => {
+				var site  = loadSite( baseUrlRoots.absolute );
+				var blogs = site.templates.filter( ( prc ) => prc.inFile == "blog.bxm" );
+				expect( blogs.map( ( prc ) => prc.permalink ) ).toBe( [ "/repo/blog/", "/repo/blog/page/2/" ] );
+				expect( blogs.map( ( prc ) => prc.outFile ) ).toBe( [ "blog/index.html", "blog/page/2/index.html" ] );
+				expect( blogs[ 1 ].absoluteUrl ).toBe( "https://user.github.io/repo/blog/" );
+				var info = blogs[ 1 ].paginationInfo;
+				expect( info.href ).toBe( {
+					"current"  : "/repo/blog/",
+					"previous" : "",
+					"next"     : "/repo/blog/page/2/",
+					"first"    : "/repo/blog/",
+					"last"     : "/repo/blog/page/2/"
+				} );
+				expect( info.pages.map( ( item ) => item.href ) ).toBe( [ "/repo/blog/", "/repo/blog/page/2/" ] );
+				expect( blogs[ 2 ].paginationInfo.href.previous ).toBe( "/repo/blog/" );
+				expect( blogs[ 1 ].pagedData.map( ( prc ) => prc.permalink ) ).toBe( [ "/repo/posts/three/", "/repo/posts/two/" ] );
+				var tagPages = site.templates.filter( ( prc ) => prc.inFile == "tags.bxm" );
+				expect( tagPages.map( ( prc ) => prc.permalink ) ).toBe( [ "/repo/tag/misc/", "/repo/tag/news/" ] );
+			} );
+
+			it( "uses the prefixed permalink as absoluteUrl when baseUrl is a bare path", () => {
+				var about = byFile( loadSite( baseUrlRoots.path ), "about.md" );
+				expect( about.permalink ).toBe( "/repo/about/" );
+				expect( about.absoluteUrl ).toBe( "/repo/about/" );
+			} );
+
+			it( "leaves permalinks unprefixed and absoluteUrl equal to permalink without baseUrl", () => {
+				var site  = loadSite( baseUrlRoots.none );
+				var about = byFile( site, "about.md" );
+				expect( about.permalink ).toBe( "/about/" );
+				expect( about.absoluteUrl ).toBe( "/about/" );
+				var blogs = site.templates.filter( ( prc ) => prc.inFile == "blog.bxm" );
+				expect( blogs[ 1 ].paginationInfo.href.next ).toBe( "/blog/page/2/" );
+			} );
+		} );
+
+		describe( "Site.load folder defaults", () => {
+			it( "applies own front matter over nearest folder, parent folders, layout front matter and built-ins", () => {
+				var site = loadSite( featureRoots[ "site-defaults" ] );
+				expect( site.errors ).toBeEmpty();
+				var a = byFile( site, "posts/deep/a.md" );
+				var b = byFile( site, "posts/deep/b.md" );
+				var c = byFile( site, "posts/c.md" );
+				var top = byFile( site, "top.md" );
+				expect( a.level ).toBe( "own" );
+				expect( a.author ).toBe( "Ann" );
+				expect( b.level ).toBe( "deep" );
+				expect( c.level ).toBe( "posts" );
+				expect( top.level ).toBe( "root" );
+				expect( b.tone ).toBe( "posts" );
+				expect( top.tone ).toBe( "root" );
+				expect( b.author ).toBe( "Root" );
+				expect( b.layoutOnly ).toBe( "L" );
+				expect( b.type ).toBe( "post" );
+				expect( b.view ).toBe( "post" );
+				expect( files( site.collections.post ) ).toBe( [ "posts/deep/n.md", "posts/c.md", "posts/deep/b.md", "posts/deep/a.md" ] );
+			} );
+
+			it( "lets a folder default fill a key the document leaves empty", () => {
+				expect( byFile( loadSite( featureRoots[ "site-defaults" ] ), "posts/deep/n.md" ).tone ).toBe( "posts" );
+			} );
+
+			it( "lets folder defaults override built-in defaults such as published", () => {
+				var site = loadSite( featureRoots[ "site-defaults" ] );
+				expect( files( site.templates ) ).notToInclude( "drafts/x.md" );
+				expect( files( loadSite( featureRoots[ "site-defaults" ], true ).templates ) ).toInclude( "drafts/x.md" );
+			} );
+
+			it( "treats a permalink from folder defaults as explicit", () => {
+				var one = byFile( loadSite( featureRoots[ "site-defaults" ] ), "special/one.md" );
+				expect( one.permalink ).toBe( "/special-one/" );
+				expect( one.outFile ).toBe( "special-one/index.html" );
+				expect( one._explicitPermalink ).toBeTrue();
+			} );
+
+			it( "never treats a defaults file as a document", () => {
+				var site = loadSite( featureRoots[ "site-defaults" ] );
+				expect( files( site.templates ).filter( ( f ) => f.findNoCase( "_defaults" ) ) ).toBeEmpty();
+			} );
+
+			it( "reports an unparsable defaults file, two defaults files in one folder, and a non-mapping, once each", () => {
+				var site   = loadSite( featureRoots[ "site-defaults-errors" ] );
+				var byName = {};
+				for ( var e in site.errors ) {
+					byName[ e.file ] = e.message;
+				}
+				expect( site.errors.len() ).toBe( 3 );
+				expect( byName ).toHaveKey( "bad/_defaults.yml" );
+				expect( byName[ "bad/_defaults.yml" ] ).toInclude( "YAML" );
+				expect( byName ).toHaveKey( "dup/_defaults.json" );
+				expect( byName[ "dup/_defaults.json" ] ).toInclude( "dup/_defaults.json" );
+				expect( byName[ "dup/_defaults.json" ] ).toInclude( "dup/_defaults.yml" );
+				expect( byName ).toHaveKey( "list/_defaults.yml" );
+				expect( byName[ "list/_defaults.yml" ] ).toInclude( "mapping" );
+				expect( files( site.templates ) ).toInclude( "good.md" );
+			} );
+		} );
+
+		describe( "Site.load dates from file names", () => {
+			it( "uses a YYYY-MM-DD- file name prefix when neither date nor publishDate is set", () => {
+				var site = loadSite( featureRoots[ "site-filedates" ] );
+				expect( site.errors ).toBeEmpty();
+				expect( site.warnings ).toBeEmpty();
+				expect( dateFormat( byFile( site, "posts/2024-02-03-dated.md" ).date, "yyyy-MM-dd" ) ).toBe( "2024-02-03" );
+				expect( dateFormat( byFile( site, "posts/2024-02-03-withdate.md" ).date, "yyyy-MM-dd" ) ).toBe( "2020-01-01" );
+				expect( dateFormat( byFile( site, "posts/2024-02-03-withpublish.md" ).date, "yyyy-MM-dd" ) ).toBe( "2020-05-06" );
+			} );
+
+			it( "falls through to the file modified time for an invalid date prefix or none", () => {
+				var site = loadSite( featureRoots[ "site-filedates" ] );
+				expect( dateFormat( byFile( site, "posts/2026-13-40-bad.md" ).date, "yyyy-MM-dd" ) ).toBe( "2022-01-01" );
+				expect( dateFormat( byFile( site, "posts/plain.md" ).date, "yyyy-MM-dd" ) ).toBe( "2022-01-01" );
+			} );
+
+			it( "keeps the date prefix in the default URL", () => {
+				var dated = byFile( loadSite( featureRoots[ "site-filedates" ] ), "posts/2024-02-03-dated.md" );
+				expect( dated.permalink ).toBe( "/posts/2024-02-03-dated/" );
+				expect( dated.outFile ).toBe( "posts/2024-02-03-dated/index.html" );
+				expect( dated.fileSlug ).toBe( "2024-02-03-dated" );
+			} );
+		} );
+
+		describe( "Site.load permalink patterns", () => {
+			it( "builds permalinks from the pattern configured for the document type", () => {
+				var site = loadSite( featureRoots[ "site-patterns" ] );
+				expect( site.errors ).toBeEmpty();
+				var hello = byFile( site, "posts/2024-02-03-hello.md" );
+				expect( hello.permalink ).toBe( "/2024/02/hello/" );
+				expect( hello.outFile ).toBe( "2024/02/hello/index.html" );
+				expect( hello._explicitPermalink ).toBeFalse();
+				expect( byFile( site, "about.md" ).permalink ).toBe( "/pages/about-us/" );
+				expect( byFile( site, "docs/guide.md" ).permalink ).toBe( "/pages/docs/guide/" );
+				expect( byFile( site, "docs/note.md" ).permalink ).toBe( "/docs/note/" );
+			} );
+
+			it( "lets an explicit permalink win, from front matter or folder defaults", () => {
+				var site = loadSite( featureRoots[ "site-patterns" ] );
+				expect( byFile( site, "posts/fixed.md" ).permalink ).toBe( "/fixed/" );
+				expect( byFile( site, "special/one.md" ).permalink ).toBe( "/special-one/" );
+			} );
+
+			it( "applies the baseUrl path prefix to pattern-built permalinks only", () => {
+				var hello = byFile( loadSite( featureRoots[ "site-patterns-prefixed" ] ), "posts/2024-02-03-hello.md" );
+				expect( hello.permalink ).toBe( "/repo/2024/02/hello/" );
+				expect( hello.outFile ).toBe( "2024/02/hello/index.html" );
+				expect( hello.absoluteUrl ).toBe( "/repo/2024/02/hello/" );
+			} );
+
+			it( "reports an unknown token as an error naming the document", () => {
+				var site = loadSite( featureRoots[ "site-pattern-token" ] );
+				expect( site.errors.len() ).toBe( 1 );
+				expect( site.errors[ 1 ].file ).toBe( "x.md" );
+				expect( site.errors[ 1 ].message ).toInclude( ":nope" );
+				expect( files( site.templates ) ).toBe( [ "y.md" ] );
+			} );
+		} );
+
+		describe( "Site.load taxonomies and tag pages", () => {
+			beforeEach( () => {
+				variables.content = loadSite( expandPath( "/tests/fixtures/site-content" ) );
+			} );
+
+			it( "builds a tag page for every tag in the final collections.tags, including tags carried by paginated documents", () => {
+				expect( content.errors ).toBeEmpty();
+				var tagPages = content.templates.filter( ( prc ) => prc.inFile == "tags.bxm" );
+				expect( tagPages.map( ( prc ) => prc.tag ) ).toBe( content.collections.tags );
+				expect( content.collections.tags ).toBe( [ "paged", "t1" ] );
+			} );
+
+			it( "skips tags of a paginated document that produces no pages", () => {
+				expect( content.collections.tags ).notToInclude( "ghost" );
+				expect( content.collections.taxonomies.categories.terms ).notToInclude( "Ghost" );
+				expect( files( content.templates ) ).notToInclude( "empty.bxm" );
+			} );
+
+			it( "builds sorted unique terms and newest-first byTerm for each configured taxonomy", () => {
+				var categories = content.collections.taxonomies.categories;
+				expect( categories.terms ).toBe( [ "alpha", "Beta", "Gamma", "Misc", "News", "Paged" ] );
+				expect( categories.byTerm.keyArray().sort( "text" ) ).toBe( [ "alpha", "beta", "gamma", "misc", "news", "paged" ] );
+				expect( files( categories.byTerm.news ) ).toBe( [ "posts/two.md", "posts/one.md" ] );
+				expect( files( categories.byTerm.misc ) ).toBe( [ "about.md" ] );
+				expect( files( categories.byTerm.gamma ) ).toBe( [ "posts/three.md" ] );
+				expect( categories.byTerm.paged.map( ( prc ) => prc.permalink ) ).toBe( [ "/item/x/", "/item/y/" ] );
+				expect( categories.terms ).notToInclude( "Secret" );
+			} );
+
+			it( "paginates over taxonomy terms through collections.taxonomies", () => {
+				var catPages = content.templates.filter( ( prc ) => prc.inFile == "categories.bxm" );
+				expect( catPages.map( ( prc ) => prc.cat ) ).toBe( content.collections.taxonomies.categories.terms );
+				expect( catPages.map( ( prc ) => prc.permalink ) ).toInclude( "/category/news/" );
+			} );
+
+			it( "lets tags be listed as a taxonomy with the same terms as collections.tags", () => {
+				expect( content.collections.taxonomies.tags.terms ).toBe( content.collections.tags );
+				expect( content.collections.taxonomies.tags.byTerm.keyArray().sort( "text" ) ).toBe( content.collections.byTag.keyArray().sort( "text" ) );
+			} );
+
+			it( "always provides collections.taxonomies, empty when none are configured", () => {
+				expect( loadSite( root ).collections.taxonomies ).toBe( {} );
+			} );
+		} );
+
+		describe( "Site.load excerpts", () => {
+			beforeEach( () => {
+				variables.content = loadSite( expandPath( "/tests/fixtures/site-content" ) );
+			} );
+
+			it( "uses the first paragraph of converted Markdown when there is no marker", () => {
+				expect( byFile( content, "posts/one.md" ).excerpt ).toBe( "<p>First <em>para</em>.</p>" );
+				expect( byFile( content, "about.md" ).excerpt ).toBe( "<p>About para.</p>" );
+			} );
+
+			it( "uses the converted content before <!--more--> and leaves the marker in content", () => {
+				var two = byFile( content, "posts/two.md" );
+				expect( two.excerpt ).toBe( "<p>Intro <strong>bold</strong></p>" );
+				expect( two.content ).toInclude( "<!--more-->" );
+				expect( two.content ).toInclude( "Rest of two." );
+			} );
+
+			it( "uses the source before the marker for a .bxm template and an empty string otherwise", () => {
+				expect( byFile( content, "widget.bxm" ).excerpt ).toBe( "<p>Lead</p>" );
+				expect( byFile( content, "plain.bxm" ).excerpt ).toBe( "" );
+				expect( byFile( content, "contact.md" ).excerpt ).toBe( "" );
+			} );
+
+			it( "keeps an excerpt set in front matter", () => {
+				expect( byFile( content, "posts/three.md" ).excerpt ).toBe( "Custom excerpt" );
+			} );
+		} );
+
+		describe( "Site.load keeps 1.0 behaviour", () => {
+			it( "lets a front matter absoluteUrl from the document, folder defaults, layout or view win over the computed one", () => {
+				var nl   = char( 10 );
+				var site = loadSite( writeSite( "site-compat-absolute", {
+					"ssg-config.json"                 : "{ ""baseUrl"": ""https://ex.com/repo/"" }",
+					"_includes/layouts/canon.bxm"     : "<!---" & nl & "absoluteUrl: https://layout.example/l" & nl & "--->" & nl & "x",
+					"_includes/special.bxm"           : "<!---" & nl & "absoluteUrl: https://view.example/v" & nl & "--->" & nl & "x",
+					"own.md"                          : "---" & nl & "title: Own" & nl & "absoluteUrl: https://canonical.example/one" & nl & "---" & nl & "x" & nl,
+					"folder/_defaults.yml"            : "absoluteUrl: https://folder.example/f" & nl,
+					"folder/page.md"                  : "---" & nl & "title: Folder" & nl & "---" & nl & "x" & nl,
+					"bylayout.md"                     : "---" & nl & "layout: canon" & nl & "---" & nl & "x" & nl,
+					"byview.md"                       : "---" & nl & "view: special" & nl & "---" & nl & "x" & nl,
+					"plain.md"                        : "---" & nl & "title: Plain" & nl & "---" & nl & "x" & nl
+				} ) );
+				expect( site.errors ).toBeEmpty();
+				expect( byFile( site, "own.md" ).absoluteUrl ).toBe( "https://canonical.example/one" );
+				expect( byFile( site, "own.md" ).permalink ).toBe( "/repo/own/" );
+				expect( byFile( site, "folder/page.md" ).absoluteUrl ).toBe( "https://folder.example/f" );
+				expect( byFile( site, "bylayout.md" ).absoluteUrl ).toBe( "https://layout.example/l" );
+				expect( byFile( site, "byview.md" ).absoluteUrl ).toBe( "https://view.example/v" );
+				expect( byFile( site, "plain.md" ).absoluteUrl ).toBe( "https://ex.com/repo/plain/" );
+			} );
+
+			it( "lets an excerpt from layout or view front matter apply and computes one only when no source supplies it", () => {
+				var nl   = char( 10 );
+				var site = loadSite( writeSite( "site-compat-excerpt", {
+					"_includes/layouts/withexcerpt.bxm" : "<!---" & nl & "excerpt: Layout excerpt" & nl & "--->" & nl & "x",
+					"_includes/withexcerpt.bxm"         : "<!---" & nl & "excerpt: View excerpt" & nl & "--->" & nl & "x",
+					"bylayout.md"                       : "---" & nl & "layout: withexcerpt" & nl & "---" & nl & "First para." & nl,
+					"byview.md"                         : "---" & nl & "view: withexcerpt" & nl & "---" & nl & "First para." & nl,
+					"own.md"                            : "---" & nl & "layout: withexcerpt" & nl & "excerpt: Own excerpt" & nl & "---" & nl & "First para." & nl,
+					"plain.md"                          : "---" & nl & "title: Plain" & nl & "---" & nl & "First para." & nl
+				} ) );
+				expect( site.errors ).toBeEmpty();
+				expect( byFile( site, "bylayout.md" ).excerpt ).toBe( "Layout excerpt" );
+				expect( byFile( site, "byview.md" ).excerpt ).toBe( "View excerpt" );
+				expect( byFile( site, "own.md" ).excerpt ).toBe( "Own excerpt" );
+				expect( byFile( site, "plain.md" ).excerpt ).toBe( "<p>First para.</p>" );
+			} );
+
+			it( "keeps the type collection of a type named taxonomies when no taxonomies are configured", () => {
+				var nl   = char( 10 );
+				var site = loadSite( writeSite( "site-compat-taxtype", {
+					"a.md" : "---" & nl & "title: A" & nl & "type: taxonomies" & nl & "---" & nl & "x" & nl,
+					"b.md" : "---" & nl & "title: B" & nl & "type: Taxonomies" & nl & "---" & nl & "x" & nl
+				} ) );
+				expect( site.errors ).toBeEmpty();
+				expect( isArray( site.collections.taxonomies ) ).toBeTrue();
+				expect( files( site.collections.taxonomies ).sort( "text" ) ).toBe( [ "a.md", "b.md" ] );
+			} );
+
+			it( "reports a type named taxonomies as an error naming the document when taxonomies are configured", () => {
+				var nl   = char( 10 );
+				var site = loadSite( writeSite( "site-compat-taxtype-configured", {
+					"ssg-config.json" : "{ ""taxonomies"": [ ""categories"" ] }",
+					"a.md"            : "---" & nl & "title: A" & nl & "type: taxonomies" & nl & "---" & nl & "x" & nl,
+					"b.md"            : "---" & nl & "title: B" & nl & "categories: news" & nl & "---" & nl & "x" & nl
+				} ) );
+				expect( site.errors.len() ).toBe( 1 );
+				expect( site.errors[ 1 ].file ).toBe( "a.md" );
+				expect( site.errors[ 1 ].message ).toInclude( "taxonomies" );
+				expect( isStruct( site.collections.taxonomies ) ).toBeTrue();
+				expect( site.collections.taxonomies.categories.terms ).toBe( [ "news" ] );
+			} );
+
+			it( "ignores an impossible or unparsable date in a file name without an error or warning", () => {
+				var nl    = char( 10 );
+				var names = [ "posts/0000-01-01-zero.md", "posts/2024-13-01-month.md", "posts/2023-02-29-leap.md", "posts/2024-00-10-nomonth.md", "posts/2024-05-00-noday.md" ];
+				var pages = {};
+				for ( var name in names ) {
+					pages[ name ] = "---" & nl & "title: X" & nl & "type: page" & nl & "---" & nl & "x" & nl;
+				}
+				var siteRoot = writeSite( "site-compat-baddates", pages );
+				for ( var name in names ) {
+					createObject( "java", "java.io.File" ).init( siteRoot & "/" & name ).setLastModified( parseDateTime( "2022-01-01" ).getTime() );
+				}
+				var site = loadSite( siteRoot );
+				expect( site.errors ).toBeEmpty();
+				expect( site.warnings ).toBeEmpty();
+				for ( var name in names ) {
+					expect( dateFormat( byFile( site, name ).date, "yyyy-MM-dd" ) ).toBe( "2022-01-01", name );
+				}
+			} );
+
+			it( "reports a data file beside a same-named JSON file as a warning, not an error", () => {
+				var nl   = char( 10 );
+				var site = loadSite( writeSite( "site-compat-data", {
+					"_data/people.json" : "[ ""json"" ]",
+					"_data/people.csv"  : "name" & nl & "csv" & nl,
+					"page.md"           : "---" & nl & "title: P" & nl & "---" & nl & "x" & nl
+				} ) );
+				expect( site.errors ).toBeEmpty();
+				expect( site.warnings.len() ).toBe( 1 );
+				expect( site.warnings[ 1 ].file ).toBe( "_data/people.csv" );
+				expect( site.collections.global.people ).toBe( [ "json" ] );
+			} );
+
+			it( "keeps the 1.0 URLs of index documents and the root 404 document when a page pattern is set", () => {
+				var nl   = char( 10 );
+				var site = loadSite( writeSite( "site-compat-pattern-index", {
+					"ssg-config.json" : "{ ""permalinks"": { ""page"": ""/pages/:dir/:slug/"" } }",
+					"index.bxm"       : "<p>home</p>",
+					"docs/index.md"   : "---" & nl & "title: Docs" & nl & "---" & nl & "x" & nl,
+					"404.md"          : "---" & nl & "title: Missing" & nl & "---" & nl & "x" & nl,
+					"about.md"        : "---" & nl & "title: About" & nl & "---" & nl & "x" & nl
+				} ) );
+				expect( site.errors ).toBeEmpty();
+				expect( byFile( site, "index.bxm" ).permalink ).toBe( "/" );
+				expect( byFile( site, "index.bxm" ).outFile ).toBe( "index.html" );
+				expect( byFile( site, "docs/index.md" ).permalink ).toBe( "/docs/" );
+				expect( byFile( site, "404.md" ).permalink ).toBe( "/404.html" );
+				expect( byFile( site, "404.md" ).outFile ).toBe( "404.html" );
+				expect( byFile( site, "about.md" ).permalink ).toBe( "/pages/about/" );
+			} );
+		} );
+
+		describe( "Site.load previous and next", () => {
+			beforeEach( () => {
+				variables.content = loadSite( expandPath( "/tests/fixtures/site-content" ) );
+			} );
+
+			it( "links posts so next is the newer post and previous the older one", () => {
+				var two = byFile( content, "posts/two.md" );
+				expect( two.next.keyArray().sort( "text" ) ).toBe( [ "absoluteUrl", "date", "permalink", "title" ] );
+				expect( two.next.title ).toBe( "Three" );
+				expect( two.next.permalink ).toBe( "/posts/three/" );
+				expect( two.previous.title ).toBe( "One" );
+				expect( dateFormat( two.previous.date, "yyyy-MM-dd" ) ).toBe( "2024-01-01" );
+				expect( byFile( content, "posts/one.md" ).previous ).toBe( {} );
+				expect( byFile( content, "posts/one.md" ).next.title ).toBe( "Two" );
+				expect( byFile( content, "posts/three.md" ).next ).toBe( {} );
+			} );
+
+			it( "links other types in collection order, including paginated pages", () => {
+				expect( byFile( content, "about.md" ).previous ).toBe( {} );
+				expect( byFile( content, "about.md" ).next.title ).toBe( "Contact" );
+				expect( byFile( content, "contact.md" ).previous.title ).toBe( "About" );
+				expect( byFile( content, "plain.bxm" ).next.title ).toBe( "Widget" );
+				var items = content.collections.listing;
+				expect( items[ 1 ].next.permalink ).toBe( "/item/y/" );
+				expect( items[ 2 ].previous.permalink ).toBe( "/item/x/" );
+			} );
+
+			it( "gives documents excluded from collections empty structs and keeps author values", () => {
+				var hidden = byFile( content, "posts/hidden.md" );
+				expect( hidden.previous ).toBe( {} );
+				expect( hidden.next ).toBe( {} );
+				expect( byFile( content, "tags.bxm" ).next ).toBe( {} );
+				expect( byFile( content, "posts/three.md" ).previous ).toBe( "/custom/" );
+			} );
+
+			it( "uses final prefixed permalinks and absolute URLs", () => {
+				var site = loadSite( baseUrlRoots.absolute );
+				var posts = site.collections.post;
+				expect( posts[ 2 ].previous.permalink ).toBe( "/repo/posts/one/" );
+				expect( posts[ 2 ].previous.absoluteUrl ).toBe( "https://user.github.io/repo/posts/one/" );
+				expect( posts[ 2 ].next.permalink ).toBe( "/repo/posts/three/" );
 			} );
 		} );
 	}

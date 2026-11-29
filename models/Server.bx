@@ -1,26 +1,30 @@
 class {
 
-	function snapshot( required struct config ){
-		var files = {};
-		walk( createObject( "java", "java.io.File" ).init( config.siteRoot ), "", config.outputPath, files );
-		return files;
+	variables.version = createObject( "java", "java.util.concurrent.atomic.AtomicLong" ).init( 0 );
+
+	function reloadVersion(){
+		return variables.version.get();
 	}
 
-	function changed( required struct before, required struct after ){
-		if ( before.count() != after.count() ) {
-			return true;
-		}
-		for ( var path in after ) {
-			if ( !before.keyExists( path ) || before[ path ] != after[ path ] ) {
-				return true;
-			}
-		}
-		return false;
+	function bumpReloadVersion(){
+		variables.version.incrementAndGet();
+	}
+
+	function reloadScript(){
+		return "<script>(function(){var v=#reloadVersion()#;setInterval(function(){fetch(""/__ssg/reload"",{cache:""no-store""}).then(function(r){return r.json();}).then(function(d){if(d.version!==v){location.reload();}}).catch(function(){});},1000);})();</script>";
+	}
+
+	function serveOptions( required struct options ){
+		var result = duplicate( options );
+		result.baseUrl = "http://localhost:#options.port#";
+		return result;
 	}
 
 	function serve( required string siteRoot, required struct options ){
+		var buildOptions = serveOptions( options );
 		try {
-			var config = new Config().load( siteRoot );
+			new Config().load( siteRoot );
+			var config = new Config().load( siteRoot, new Builder().configOverrides( buildOptions ) );
 		} catch ( any e ) {
 			if ( e.type != "ssg.ConfigError" ) {
 				rethrow;
@@ -29,11 +33,12 @@ class {
 			return 2;
 		}
 
-		build( siteRoot, options, "Built" );
+		var watcher = newWatcher();
+		watcher.build( siteRoot, buildOptions, "Built" );
 		directoryCreate( config.outputPath, true, true );
 
 		try {
-			var httpServer = start( config.outputPath, options.port );
+			var httpServer = start( config.outputPath, options.port, options.reload ?: true );
 		} catch ( java.net.BindException e ) {
 			out( "Port #options.port# is already in use; choose another with --port" );
 			return 2;
@@ -41,30 +46,27 @@ class {
 
 		try {
 			out( "Serving #config.outputPath# at http://localhost:#options.port#/ (Ctrl-C to stop)" );
-			var before = snapshot( config );
-			while ( true ) {
-				sleep( 1000 );
-				var after = snapshot( config );
-				if ( changed( before, after ) ) {
-					build( siteRoot, options, "Rebuilt" );
-					before = after;
-				}
-			}
+			watcher.watch( siteRoot, buildOptions, config, () => bumpReloadVersion() );
 		} finally {
 			httpServer.stop( 0 );
 		}
 	}
 
-	function start( required string outputPath, required numeric port ){
+	private function newWatcher(){
+		return new Watcher( ( line ) => out( line ) );
+	}
+
+	function start( required string outputPath, required numeric port, boolean reload = true ){
+		var liveReload = reload;
 		var root       = createObject( "java", "java.io.File" ).init( outputPath ).getCanonicalFile();
 		var address    = createObject( "java", "java.net.InetSocketAddress" ).init( "127.0.0.1", javacast( "int", port ) );
 		var httpServer = createObject( "java", "com.sun.net.httpserver.HttpServer" ).create( address, 0 );
-		httpServer.createContext( "/", ( exchange ) => handle( exchange, root ) );
+		httpServer.createContext( "/", ( exchange ) => handle( exchange, root, liveReload ) );
 		httpServer.start();
 		return httpServer;
 	}
 
-	private function handle( required any exchange, required any root ){
+	private function handle( required any exchange, required any root, required boolean reload ){
 		try {
 			var method = exchange.getRequestMethod();
 			if ( method != "GET" && method != "HEAD" ) {
@@ -73,9 +75,13 @@ class {
 			}
 
 			var requested = exchange.getRequestURI().getPath();
-			var target    = createObject( "java", "java.io.File" ).init( root, requested ).getCanonicalFile();
+			if ( reload && requested == "/__ssg/reload" ) {
+				respond( exchange, 200, "application/json; charset=utf-8", jsonSerialize( { "version" : reloadVersion() } ).getBytes( "UTF-8" ) );
+				return;
+			}
+			var target = createObject( "java", "java.io.File" ).init( root, requested ).getCanonicalFile();
 			if ( !isInside( target, root ) ) {
-				respondNotFound( exchange, root );
+				respondNotFound( exchange, root, reload );
 				return;
 			}
 			if ( target.isDirectory() ) {
@@ -88,10 +94,12 @@ class {
 				target = createObject( "java", "java.io.File" ).init( target, "index.html" );
 			}
 			if ( !target.isFile() ) {
-				respondNotFound( exchange, root );
+				respondNotFound( exchange, root, reload );
 				return;
 			}
-			respond( exchange, 200, contentType( target.getName() ), fileReadBinary( target.getPath() ) );
+			var type = contentType( target.getName() );
+			var body = fileReadBinary( target.getPath() );
+			respond( exchange, 200, type, reload && type.startsWith( "text/html" ) ? injectReload( body ) : body );
 		} catch ( any e ) {
 			out( "#exchange.getRequestURI().getPath()#: #e.message#" );
 			respond( exchange, 500, "text/plain; charset=utf-8", "500 Internal Server Error".getBytes( "UTF-8" ) );
@@ -104,13 +112,22 @@ class {
 		return target.getPath() == root.getPath() || target.getPath().startsWith( root.getPath() & root.separator );
 	}
 
-	private function respondNotFound( required any exchange, required any root ){
+	private function respondNotFound( required any exchange, required any root, required boolean reload ){
 		var page = createObject( "java", "java.io.File" ).init( root, "404.html" );
 		if ( page.isFile() ) {
-			respond( exchange, 404, "text/html; charset=utf-8", fileReadBinary( page.getPath() ) );
+			var body = fileReadBinary( page.getPath() );
+			respond( exchange, 404, "text/html; charset=utf-8", reload ? injectReload( body ) : body );
 			return;
 		}
 		respond( exchange, 404, "text/plain; charset=utf-8", "404 Not Found".getBytes( "UTF-8" ) );
+	}
+
+	private function injectReload( required any body ){
+		// ISO-8859-1 maps every byte to one char, so the page's own encoding survives the round trip
+		var text = createObject( "java", "java.lang.String" ).init( body, "ISO-8859-1" );
+		var at   = text.toLowerCase( createObject( "java", "java.util.Locale" ).ROOT ).lastIndexOf( "</body>" );
+		var html = at < 0 ? text & reloadScript() : text.substring( 0, at ) & reloadScript() & text.substring( at );
+		return html.getBytes( "ISO-8859-1" );
 	}
 
 	private function respond( required any exchange, required numeric status, required string type, required any body ){
@@ -153,42 +170,6 @@ class {
 			"wasm" : "application/wasm"
 		};
 		return types[ listLast( fileName, "." ).lCase() ] ?: "application/octet-stream";
-	}
-
-	private function build( required string siteRoot, required struct options, required string verb ){
-		var started = getTickCount();
-		var result  = new Builder().build( siteRoot, options );
-		printProblems( result.warnings );
-		printProblems( result.errors );
-		if ( result.errors.len() ) {
-			out( "Build failed with #result.errors.len()# error(s)" );
-			return;
-		}
-		out( "#verb# #result.written.len()# files in #getTickCount() - started# ms" );
-	}
-
-	private function walk( required any directory, required string prefix, required string outputPath, required struct files ){
-		var entries = directory.listFiles();
-		if ( isNull( entries ) ) {
-			return;
-		}
-		var paths = createObject( "java", "java.nio.file.Files" );
-		for ( var entry in entries ) {
-			var name     = entry.getName();
-			var relative = prefix & name;
-			if ( entry.isDirectory() ) {
-				// symlinked directories can form cycles (a site's boxlang_modules may link back to it)
-				if ( name.startsWith( "." ) || paths.isSymbolicLink( entry.toPath() ) ) {
-					continue;
-				}
-				if ( entry.getAbsolutePath().replace( "\", "/", "all" ) == outputPath ) {
-					continue;
-				}
-				walk( entry, relative & "/", outputPath, files );
-			} else {
-				files[ relative ] = entry.lastModified();
-			}
-		}
 	}
 
 	private function printProblems( required array problems ){

@@ -1,0 +1,6 @@
+<!---
+author: Layout
+tone: layout
+layoutOnly: L
+--->
+<bx:output>#renderedHtml#</bx:output>

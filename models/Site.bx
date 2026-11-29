@@ -6,12 +6,18 @@ class {
 		var warnings  = [];
 		var root      = config.siteRoot;
 		var includes  = loadIncludes( root, errors, warnings );
-		var global    = loadGlobalData( root, errors );
+		var global    = new DataFiles().load( root, errors, warnings );
 		var templates = [];
+		var folders   = {};
+		var taxonomies = config.taxonomies ?: [];
 
 		for ( var inFile in new Discovery().find( config ) ) {
 			try {
-				var prc = buildPrc( root, inFile, includes, errors, warnings );
+				var defaults = folderDefaults( root, parentDir( inFile ), folders, errors );
+				var prc      = buildPrc( root, inFile, includes, defaults, config.permalinks ?: {}, errors, warnings );
+				if ( !prc.isEmpty() && taxonomies.len() && lCase( trim( prc.type ) ) == "taxonomies" ) {
+					throw( type = "ssg.ConfigError", message = "type ""taxonomies"" is reserved for collections.taxonomies while taxonomies are configured in ssg-config.json; use another type" );
+				}
 				if ( !prc.isEmpty() && isIncluded( prc, options, buildTime ) ) {
 					templates.append( prc );
 				}
@@ -20,50 +26,49 @@ class {
 			}
 		}
 
-		var pages = expandPagination( templates, buildCollections( templates, global ), errors );
+		var builder    = new Collections();
+		var pending    = builder.addPendingTerms( buildCollections( templates, global, taxonomies ), templates );
+		var pages      = expandPagination( templates, pending, errors );
+		for ( var page in pages ) {
+			applyBaseUrl( page, config.__ssg.pathPrefix ?: "", config.__ssg.siteUrl ?: "" );
+		}
+		var collections = buildCollections( pages, global, taxonomies );
+		builder.linkNeighbours( pages, collections );
 
 		return {
 			templates   : pages,
-			collections : buildCollections( pages, global ),
+			collections : collections,
 			errors      : errors,
 			warnings    : warnings
 		};
 	}
 
-	function buildCollections( required array templates, required struct globalData ){
-		var collections = { "all" : [], "tags" : [], "byTag" : {}, "global" : globalData };
-		var members     = templates.filter( ( prc ) => !isExcluded( prc ) );
+	function buildCollections( required array templates, required struct globalData, array taxonomies = [] ){
+		return new Collections().build( templates, globalData, taxonomies );
+	}
 
-		for ( var prc in members ) {
-			collections.all.append( prc );
-			var typeKey = lCase( trim( prc.type ?: "" ) );
-			if ( typeKey.len() ) {
-				if ( !collections.keyExists( typeKey ) ) {
-					collections[ typeKey ] = [];
-				}
-				collections[ typeKey ].append( prc );
+	// Paged items are references to these same structs, so each struct is prefixed exactly once here.
+	// An absoluteUrl already present came from front matter (document, folder defaults, layout or view).
+	private function applyBaseUrl( required struct prc, required string pathPrefix, required string siteUrl ){
+		if ( !prc.keyExists( "absoluteUrl" ) ) {
+			prc.absoluteUrl = len( siteUrl ) ? siteUrl & prc.permalink : pathPrefix & prc.permalink;
+		}
+		if ( !len( pathPrefix ) ) {
+			return;
+		}
+		prc.permalink = pathPrefix & prc.permalink;
+		if ( !prc.keyExists( "pagination" ) || !prc.keyExists( "paginationInfo" ) ) {
+			return;
+		}
+		var info = prc.paginationInfo;
+		for ( var key in info.href ) {
+			if ( len( info.href[ key ] ) ) {
+				info.href[ key ] = pathPrefix & info.href[ key ];
 			}
 		}
-
-		if ( collections.keyExists( "post" ) ) {
-			collections.post = newestFirst( collections.post );
+		for ( var item in info.pages ) {
+			item.href = pathPrefix & item.href;
 		}
-
-		for ( var prc in newestFirst( members ) ) {
-			for ( var tag in tagList( prc ) ) {
-				if ( !collections.tags.findNoCase( tag ) ) {
-					collections.tags.append( tag );
-				}
-				var tagKey = slugify( tag );
-				if ( !collections.byTag.keyExists( tagKey ) ) {
-					collections.byTag[ tagKey ] = [];
-				}
-				collections.byTag[ tagKey ].append( prc );
-			}
-		}
-		collections.tags = collections.tags.sort( "textnocase" );
-
-		return collections;
 	}
 
 	private function expandPagination( required array templates, required struct collections, required array errors ){
@@ -90,6 +95,8 @@ class {
 		required string root,
 		required string inFile,
 		required struct includes,
+		required struct inherited,
+		required struct permalinks,
 		required array errors,
 		required array warnings
 	){
@@ -98,7 +105,10 @@ class {
 		if ( isNull( parsed ) ) {
 			return {};
 		}
-		var data     = parsed.data;
+		// Precedence, highest first: the document's front matter, folder _defaults (nearest folder first),
+		// built-in defaults, then layout and view front matter, which only fill keys still missing. Built-ins
+		// come before layout/view so that a layout cannot set title, type, view and the like (1.0 behaviour).
+		var data     = withDefaults( inherited, parsed.data );
 		var modified = getFileInfo( absolute ).lastModified;
 		var defaults = {
 			"build_start"            : "",
@@ -130,7 +140,8 @@ class {
 			throw( type = "ssg.FrontMatterError", message = "type must be a single value, not a list or mapping" );
 		}
 
-		prc.content            = inFile.lCase().endsWith( ".bxm" ) ? parsed.body : markdown( parsed.body );
+		var isMarkdown         = !inFile.lCase().endsWith( ".bxm" );
+		prc.content            = isMarkdown ? markdown( parsed.body ) : parsed.body;
 		prc.date               = resolveDate( data, modified, inFile, warnings );
 		prc._explicitPermalink = data.keyExists( "permalink" ) && isSimpleValue( data.permalink ) && len( trim( data.permalink ) );
 
@@ -144,8 +155,11 @@ class {
 		if ( !len( prc.view ) ) {
 			prc.view = prc.type;
 		}
+		if ( !prc.keyExists( "excerpt" ) ) {
+			prc.excerpt = excerptOf( parsed.body, prc.content, isMarkdown );
+		}
 
-		var meta = {};
+		var meta = { "pattern" : permalinks[ lCase( trim( prc.type ) ) ] ?: "", "date" : prc.date, "title" : prc.title };
 		for ( var key in [ "permalink", "fileExt", "slug" ] ) {
 			if ( data.keyExists( key ) && isSimpleValue( data[ key ] ) ) {
 				meta[ key ] = data[ key ];
@@ -154,6 +168,19 @@ class {
 		prc.append( new Permalinks().resolve( inFile, meta ) );
 
 		return prc;
+	}
+
+	private function excerptOf( required string body, required string content, required boolean isMarkdown ){
+		var marker = body.find( "<!--more-->" );
+		if ( marker ) {
+			var before = body.left( marker - 1 );
+			return trim( isMarkdown ? markdown( before ) : before );
+		}
+		if ( !isMarkdown ) {
+			return "";
+		}
+		var found = content.reFind( "(?s)<p(\s[^>]*)?>.*?</p>", 1, true );
+		return found.pos[ 1 ] ? content.mid( found.pos[ 1 ], found.len[ 1 ] ) : "";
 	}
 
 	private function parseFile(
@@ -193,7 +220,83 @@ class {
 			}
 			warnings.append( { file : inFile, message : "#key# is not a valid date; ignored" } );
 		}
-		return parseDateTime( modified );
+		var named = fileNameDate( inFile );
+		return isNull( named ) ? parseDateTime( modified ) : named;
+	}
+
+	private function fileNameDate( required string inFile ){
+		var name  = getFileFromPath( inFile );
+		var found = name.reFind( "^([0-9]{4})-([0-9]{2})-([0-9]{2})-", 1, true );
+		if ( !found.pos[ 1 ] ) {
+			return;
+		}
+		var year  = val( name.mid( found.pos[ 2 ], 4 ) );
+		var month = val( name.mid( found.pos[ 3 ], 2 ) );
+		var day   = val( name.mid( found.pos[ 4 ], 2 ) );
+		if ( year < 1 || month < 1 || month > 12 || day < 1 ) {
+			return;
+		}
+		try {
+			if ( day > daysInMonth( createDate( year, month, 1 ) ) ) {
+				return;
+			}
+			return createDate( year, month, day );
+		} catch ( any e ) {
+			return;
+		}
+	}
+
+	private function withDefaults( required struct inherited, required struct data ){
+		if ( inherited.isEmpty() ) {
+			return data;
+		}
+		var merged = duplicate( inherited );
+		// a key written with no value (`tone:`) is null and must not erase an inherited default
+		for ( var key in data.keyArray() ) {
+			if ( !isNull( data[ key ] ) ) {
+				merged[ key ] = data[ key ];
+			}
+		}
+		return merged;
+	}
+
+	private function folderDefaults( required string root, required string dir, required struct cache, required array errors ){
+		if ( cache.keyExists( dir ) ) {
+			return cache[ dir ];
+		}
+		var merged = len( dir ) ? duplicate( folderDefaults( root, parentDir( dir ), cache, errors ) ) : {};
+		merged.append( readDefaults( root, dir, errors ) );
+		cache[ dir ] = merged;
+		return merged;
+	}
+
+	private function readDefaults( required string root, required string dir, required array errors ){
+		var prefix = len( dir ) ? dir & "/" : "";
+		var found  = [ "_defaults.yml", "_defaults.yaml", "_defaults.json" ]
+			.map( ( name ) => prefix & name )
+			.filter( ( relative ) => fileExists( root & "/" & relative ) );
+		if ( !found.len() ) {
+			return {};
+		}
+		if ( found.len() > 1 ) {
+			errors.append( { file : found.last(), message : "#found.toList( " and " )# both supply folder defaults; keep one" } );
+			return {};
+		}
+		try {
+			var defaults = new DataFiles().read( root & "/" & found[ 1 ] );
+		} catch ( any e ) {
+			errors.append( { file : found[ 1 ], message : e.message } );
+			return {};
+		}
+		if ( !isStruct( defaults ) ) {
+			errors.append( { file : found[ 1 ], message : "Folder defaults must be a mapping of front matter keys" } );
+			return {};
+		}
+		return defaults;
+	}
+
+	private function parentDir( required string path ){
+		return path.find( "/" ) ? path.reReplace( "/[^/]*$", "" ) : "";
 	}
 
 	private function isIncluded( required struct prc, required struct options, required any buildTime ){
@@ -204,22 +307,6 @@ class {
 			return false;
 		}
 		return !( prc.type == "post" && dateCompare( prc.date, buildTime ) > 0 );
-	}
-
-	private function isExcluded( required struct prc ){
-		return ( prc.keyExists( "pagination" ) && !prc.keyExists( "paginationInfo" ) ) || ( isBoolean( prc.excludeFromCollections ) && prc.excludeFromCollections );
-	}
-
-	private function newestFirst( required array prcs ){
-		return duplicate( prcs, false ).sort( ( a, b ) => dateCompare( b.date, a.date ) );
-	}
-
-	private function tagList( required struct prc ){
-		if ( !prc.keyExists( "tags" ) ) {
-			return [];
-		}
-		var tags = isArray( prc.tags ) ? prc.tags : [ prc.tags ];
-		return tags.filter( ( tag ) => !isNull( tag ) && isSimpleValue( tag ) && len( trim( tag ) ) );
 	}
 
 	private function loadIncludes( required string root, required array errors, required array warnings ){
@@ -247,32 +334,6 @@ class {
 			}
 		}
 		return includes;
-	}
-
-	private function loadGlobalData( required string root, required array errors ){
-		var global  = {};
-		var dataDir = root & "/_data";
-		if ( !directoryExists( dataDir ) ) {
-			return global;
-		}
-		for ( var absolute in directoryList( dataDir, true, "path", "*.json" ) ) {
-			var relative = absolute.replace( "\", "/", "all" ).mid( len( dataDir ) + 2, len( absolute ) );
-			var parts    = relative.listToArray( "/" );
-			var stem     = parts.last().listFirst( "." );
-			var target   = global;
-			for ( var i = 1; i < parts.len(); i++ ) {
-				if ( !target.keyExists( parts[ i ] ) ) {
-					target[ parts[ i ] ] = {};
-				}
-				target = target[ parts[ i ] ];
-			}
-			try {
-				target[ stem ] = jsonDeserialize( fileRead( absolute, "utf-8" ) );
-			} catch ( any e ) {
-				errors.append( { file : "_data/" & relative, message : "Invalid JSON: " & e.message } );
-			}
-		}
-		return global;
 	}
 
 }

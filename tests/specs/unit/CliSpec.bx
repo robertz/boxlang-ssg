@@ -50,7 +50,7 @@ class extends="testbox.system.BaseSpec" {
 				expect( parsed.options.port ).toBe( 9090 );
 
 				var defaults = new models.Cli().parse( [ "list" ] );
-				expect( defaults.options ).toBe( { source : "", verbose : false, drafts : false, port : 8080 } );
+				expect( defaults.options ).toBe( { source : "", verbose : false, drafts : false, port : 8080, watch : false, reload : true, type : "post", dir : "", draft : false } );
 				expect( defaults.positional ).toBeEmpty();
 			} );
 
@@ -61,6 +61,36 @@ class extends="testbox.system.BaseSpec" {
 				expect( () => new models.Cli().parse( [ "serve", "--port", "abc" ] ) ).toThrow( "ssg.UsageError" );
 				expect( () => new models.Cli().parse( [ "serve", "--port", "0" ] ) ).toThrow( "ssg.UsageError" );
 				expect( () => new models.Cli().parse( [ "serve", "--port", "1.5" ] ) ).toThrow( "ssg.UsageError" );
+			} );
+
+			it( "parse: reads --watch for build, --no-reload for serve and --type, --dir, --draft for new", () => {
+				expect( new models.Cli().parse( [ "build", "--watch" ] ).options.watch ).toBeTrue();
+				expect( new models.Cli().parse( [ "serve", "--no-reload" ] ).options.reload ).toBeFalse();
+				var parsed = new models.Cli().parse( [ "new", "My", "Page", "--type", "page", "--dir", "docs", "--draft" ] );
+				expect( parsed.command ).toBe( "new" );
+				expect( parsed.positional ).toBe( [ "My", "Page" ] );
+				expect( parsed.options.type ).toBe( "page" );
+				expect( parsed.options.dir ).toBe( "docs" );
+				expect( parsed.options.draft ).toBeTrue();
+			} );
+
+			it( "parse: a command-specific flag on another command is a usage error", () => {
+				for ( var args in [
+					[ "serve", "--watch" ],
+					[ "list", "--watch" ],
+					[ "build", "--no-reload" ],
+					[ "new", "x", "--watch" ],
+					[ "build", "--type", "post" ],
+					[ "serve", "--dir", "posts" ],
+					[ "build", "--draft" ]
+				] ) {
+					expect( () => new models.Cli().parse( args ) ).toThrow( "ssg.UsageError" );
+				}
+				var cli = newCli();
+				expect( cli.run( [ "serve", "--watch" ] ) ).toBe( 1 );
+				var text = output( cli ).toList( char( 10 ) );
+				expect( text ).toInclude( "--watch" );
+				expect( text ).toInclude( "Usage:" );
 			} );
 
 			it( "parse: --port above 65535 is a usage error", () => {
@@ -238,6 +268,157 @@ class extends="testbox.system.BaseSpec" {
 				cli.$( method = "missingDependencies", throwException = true, throwType = "ssg.RenderError", throwMessage = "render went wrong" );
 				expect( cli.run( [ "build", "--source", root ] ) ).toBe( 2 );
 				expect( output( cli ) ).toBe( [ "Error: render went wrong" ] );
+			} );
+
+			it( "usage lists new, --watch, --no-reload, --type, --dir and --draft", () => {
+				var cli = newCli();
+				cli.run( [ "help" ] );
+				var text = output( cli ).toList( char( 10 ) );
+				for ( var word in [ "new <title>", "--watch", "--no-reload", "--type <type>", "--dir <dir>", "--draft " ] ) {
+					expect( text ).toInclude( word );
+				}
+			} );
+
+			it( "run new: writes posts/<slug>.md with a quoted title, type and today's date and prints the path", () => {
+				var root = copyFixture( "build-basic", "new-post" );
+				var cli  = newCli();
+				expect( cli.run( [ "new", "Hello,", "World:", "a", "##1", """quote""", "--source", root ] ) ).toBe( 0 );
+				var path = "posts/hello-world-a-1-quote.md";
+				expect( output( cli ) ).toBe( [ path ] );
+				var content = fileRead( root & "/" & path, "utf-8" );
+				var today   = dateTimeFormat( now(), "yyyy-MM-dd" );
+				var nl      = char( 10 );
+				expect( content ).toBe( "---" & nl & "title: ""Hello, World: a ##1 \""quote\""""" & nl & "type: post" & nl & "date: " & today & nl & "---" & nl & nl );
+				var parsed = new models.FrontMatter().parse( root & "/" & path );
+				expect( parsed.data.title ).toBe( "Hello, World: a ##1 ""quote""" );
+
+				cli = newCli();
+				expect( cli.run( [ "build", "--source", root ] ) ).toBe( 0 );
+				expect( fileExists( root & "/_site/posts/hello-world-a-1-quote/index.html" ) ).toBeTrue();
+			} );
+
+			it( "run new: --type, --dir and --draft change the folder, type and published flag", () => {
+				var root = copyFixture( "build-basic", "new-flags" );
+				var cli  = newCli();
+				expect( cli.run( [ "new", "About", "Us", "--type", "page", "--source", root ] ) ).toBe( 0 );
+				expect( output( cli ) ).toBe( [ "about-us.md" ] );
+				expect( fileRead( root & "/about-us.md", "utf-8" ) ).toInclude( "type: page#char( 10 )#" );
+
+				cli = newCli();
+				expect( cli.run( [ "new", "Deep", "--dir", "docs/guides", "--draft", "--source", root ] ) ).toBe( 0 );
+				expect( output( cli ) ).toBe( [ "docs/guides/deep.md" ] );
+				var content = fileRead( root & "/docs/guides/deep.md", "utf-8" );
+				expect( content ).toInclude( "type: post#char( 10 )#" );
+				expect( content ).toInclude( "#char( 10 )#published: false#char( 10 )#---" );
+			} );
+
+			it( "run new: returns 1 with a message and writes nothing for an existing file, no title, an empty slug or a --dir outside the site", () => {
+				var root = copyFixture( "build-basic", "new-refuse" );
+				var original = fileRead( root & "/posts/first.md" );
+				var cli      = "";
+
+				var cases = [
+					{ args : [ "new", "First", "--source", root ], message : "posts/first.md already exists" },
+					{ args : [ "new", "--source", root ], message : "title" },
+					{ args : [ "new", "!!!", "--source", root ], message : "title" },
+					{ args : [ "new", "Escape", "--dir", "../outside", "--source", root ], message : "--dir" },
+					{ args : [ "new", "Escape", "--dir", "/tmp", "--source", root ], message : "--dir" }
+				];
+				for ( var item in cases ) {
+					cli = newCli();
+					expect( cli.run( item.args ) ).toBe( 1, item.args.toList( " " ) );
+					expect( output( cli ).toList( char( 10 ) ) ).toInclude( item.message, item.args.toList( " " ) );
+				}
+				expect( fileRead( root & "/posts/first.md" ) ).toBe( original );
+				expect( fileExists( root & "/posts/escape.md" ) ).toBeFalse();
+				expect( directoryExists( variables.tmpRoot & "/outside" ) ).toBeFalse();
+				expect( fileExists( "/tmp/escape.md" ) ).toBeFalse();
+			} );
+
+			it( "run new: --type must be letters, digits, - or _, otherwise a usage error that writes nothing", () => {
+				var root = copyFixture( "build-basic", "new-type" );
+				for ( var value in [ "[a, b]", "a b", "post:x", "a##b", "" ] ) {
+					var cli = newCli();
+					expect( cli.run( [ "new", "Typed", "--type", value, "--source", root ] ) ).toBe( 1, value );
+					var text = output( cli ).toList( char( 10 ) );
+					expect( text ).toInclude( "--type", value );
+					expect( text ).toInclude( "Usage:", value );
+				}
+				expect( fileExists( root & "/typed.md" ) ).toBeFalse();
+				expect( fileExists( root & "/posts/typed.md" ) ).toBeFalse();
+				var cli = newCli();
+				expect( cli.run( [ "new", "Typed", "--type", "my_Type-2", "--source", root ] ) ).toBe( 0 );
+				expect( fileRead( root & "/typed.md", "utf-8" ) ).toInclude( "type: my_Type-2#char( 10 )#" );
+			} );
+
+			it( "run new: collapses whitespace runs in the title, including newlines, to single spaces", () => {
+				var root = copyFixture( "build-basic", "new-space" );
+				var cli  = newCli();
+				var tab  = char( 9 );
+				expect( cli.run( [ "new", "Two#char( 10 )#Lines", "and  #tab#  gaps", "--source", root ] ) ).toBe( 0 );
+				var parsed = new models.FrontMatter().parse( root & "/posts/two-lines-and-gaps.md" );
+				expect( parsed.data.title ).toBe( "Two Lines and gaps" );
+				expect( fileRead( root & "/posts/two-lines-and-gaps.md", "utf-8" ) ).toInclude( "title: ""Two Lines and gaps""#char( 10 )#" );
+			} );
+
+			it( "run new: says a title that slugifies to nothing produces no usable file name", () => {
+				var root = copyFixture( "build-basic", "new-noslug" );
+				for ( var title in [ "!!!", "日本語" ] ) {
+					var cli = newCli();
+					expect( cli.run( [ "new", title, "--source", root ] ) ).toBe( 1, title );
+					var text = output( cli ).toList( char( 10 ) );
+					expect( text ).toInclude( "no usable file name", title );
+					expect( text ).notToInclude( "letters or digits", title );
+				}
+			} );
+
+			it( "run new: refuses a --dir inside the output directory", () => {
+				var root = copyFixture( "build-basic", "new-outdir" );
+				for ( var dir in [ "_site", "_site/posts", "./_site/x" ] ) {
+					var cli = newCli();
+					expect( cli.run( [ "new", "Lost", "--dir", dir, "--source", root ] ) ).toBe( 1, dir );
+					expect( output( cli ).toList( char( 10 ) ) ).toInclude( "--dir", dir );
+				}
+				expect( directoryExists( root & "/_site" ) ).toBeFalse();
+
+				var custom = copyFixture( "build-basic", "new-outdir-custom" );
+				fileWrite( custom & "/ssg-config.json", "{ ""outputDir"": ""public"", ""passthru"": [ ""assets"" ] }" );
+				var cli = newCli();
+				expect( cli.run( [ "new", "Lost", "--dir", "public", "--source", custom ] ) ).toBe( 1 );
+				cli = newCli();
+				expect( cli.run( [ "new", "Kept", "--dir", "_site", "--source", custom ] ) ).toBe( 0 );
+				expect( fileExists( custom & "/_site/kept.md" ) ).toBeTrue();
+			} );
+
+			it( "run build --watch: builds like build, then hands the site to the shared watcher", () => {
+				var root    = copyFixture( "build-basic", "watch" );
+				var watcher = createStub();
+				watcher.$( "watch" );
+				var cli = newCli();
+				cli.$( "newWatcher", watcher );
+				expect( cli.run( [ "build", "--watch", "--source", root ] ) ).toBe( 0 );
+				var lines = output( cli );
+				expect( lines[ 1 ] ).toMatch( "^Built \d+ files in \d+ ms$" );
+				expect( lines[ 2 ] ).toBe( "Watching #root# for changes (Ctrl-C to stop)" );
+				expect( watcher.$count( "watch" ) ).toBe( 1 );
+				var watchArgs = watcher.$callLog().watch[ 1 ];
+				expect( watchArgs[ 1 ] ).toBe( root );
+				expect( watchArgs[ 3 ].outputPath ).toBe( root & "/_site" );
+				expect( fileExists( root & "/_site/index.html" ) ).toBeTrue();
+
+				fileCopy( expandPath( "/tests/fixtures/build-broken-page/bad.bxm" ), root & "/bad.bxm" );
+				cli = newCli();
+				cli.$( "newWatcher", watcher );
+				cli.run( [ "build", "--watch", "--source", root ] );
+				expect( watcher.$count( "watch" ) ).toBe( 2 );
+				expect( output( cli ).toList( char( 10 ) ) ).toInclude( "Build failed" );
+
+				var broken = copyFixture( "config-invalid", "watch-config" );
+				cli = newCli();
+				cli.$( "newWatcher", watcher );
+				expect( cli.run( [ "build", "--watch", "--source", broken ] ) ).toBe( 2 );
+				expect( watcher.$count( "watch" ) ).toBe( 2 );
+				expect( output( cli ) ).toHaveLength( 2 );
 			} );
 
 			it( "missingDependencies: reports nothing when every required function exists", () => {

@@ -1,0 +1,11 @@
+<!---
+title: Blog
+permalink: /blog/
+pagination:
+  data: collections.post
+  size: 2
+--->
+<bx:output><bx:loop array="#prc.pagedData#" item="post"><a href="#post.permalink#">#post.title#</a></bx:loop>
+<bx:if len( prc.paginationInfo.href.previous )><a href="#prc.paginationInfo.href.previous#">Newer</a></bx:if>
+<bx:if len( prc.paginationInfo.href.next )><a href="#prc.paginationInfo.href.next#">Older</a></bx:if>
+<bx:loop array="#prc.paginationInfo.pages#" item="page"><a href="#page.href#">#page.number#</a></bx:loop></bx:output>

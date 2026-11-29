@@ -7,12 +7,55 @@ class extends="testbox.system.BaseSpec" {
 		}
 		directoryCreate( helperRoot & "/_includes", true );
 		fileWrite( helperRoot & "/_includes/applicationHelper.bxm", "<bx:output>##noSuchHelper()##</bx:output>" & char( 10 ) );
+
+		variables.urlRoot = expandPath( "/tests/tmp/render-urls" );
+		if ( directoryExists( urlRoot ) ) {
+			directoryDelete( urlRoot, true );
+		}
+		directoryCreate( urlRoot & "/_includes/layouts", true );
+		fileWrite( urlRoot & "/_includes/applicationHelper.bxm", "<bx:script>" & char( 10 ) & "function linkTo( required string target ){ return relUrl( target ); }" & char( 10 ) & "</bx:script>" & char( 10 ) );
+		fileWrite( urlRoot & "/urls.bxm", "<bx:output>[t:##relUrl( ""a/"" )##|##absUrl( ""b"" )##|##config.title##|##linkTo( ""c"" )##]</bx:output>" );
+		fileWrite( urlRoot & "/_includes/urls.bxm", "<bx:output>[v:##relUrl( ""/v"" )##|##absUrl( ""/v"" )##|##config.title##|##prc.content##]</bx:output>" );
+		fileWrite( urlRoot & "/_includes/layouts/urls.bxm", "<bx:output>[l:##relUrl( ""l"" )##|##absUrl( ""/l"" )##|##config.title##|##renderedHtml##]</bx:output>" );
+
+		variables.overrideRoot = expandPath( "/tests/tmp/render-urls-override" );
+		if ( directoryExists( overrideRoot ) ) {
+			directoryDelete( overrideRoot, true );
+		}
+		directoryCreate( overrideRoot & "/_includes", true );
+		fileWrite( overrideRoot & "/_includes/applicationHelper.bxm", "<bx:script>" & char( 10 ) & "function relUrl( required string target ){ return ""custom:"" & target; }" & char( 10 ) & "</bx:script>" & char( 10 ) );
+		fileWrite( overrideRoot & "/page.bxm", "<bx:output>##relUrl( ""x"" )##|##absUrl( ""y"" )##</bx:output>" );
+
+		var nl = char( 10 );
+		variables.errorRoot = expandPath( "/tests/tmp/render-errors" );
+		if ( directoryExists( errorRoot ) ) {
+			directoryDelete( errorRoot, true );
+		}
+		directoryCreate( errorRoot & "/_includes/layouts", true );
+		directoryCreate( errorRoot & "/_includes/partials", true );
+		fileWrite( errorRoot & "/page.bxm", "<p>a</p>" & nl & "<p>b</p>" & nl & "<bx:output>##noSuchFunction()##</bx:output>" & nl );
+		fileWrite( errorRoot & "/withpartial.bxm", "<p>a</p>" & nl & "<bx:include template=""/__ssg_site/_includes/partials/bad.bxm"">" & nl );
+		fileWrite( errorRoot & "/_includes/partials/bad.bxm", "<p>x</p>" & nl & "<bx:output>##noSuchPartialFunction()##</bx:output>" & nl );
+		fileWrite( errorRoot & "/syntax.bxm", "<p>a</p>" & nl & "<p>b</p>" & nl & "<bx:output>##( 1 + ##</bx:output>" & nl );
+		fileWrite( errorRoot & "/ok.bxm", "<p>ok</p>" & nl );
+		fileWrite( errorRoot & "/_includes/badview.bxm", "<div>" & nl & "<bx:output>##noSuchViewFunction()##</bx:output>" & nl & "</div>" & nl );
+		fileWrite( errorRoot & "/_includes/layouts/badlayout.bxm", "<html>" & nl & "<body>" & nl & nl & "<bx:output>##noSuchLayoutFunction()##</bx:output>" & nl );
+		fileWrite( errorRoot & "/_includes/layouts/rethrow.bxm", "<html>" & nl & "<bx:script>throw( prc.prepared );</bx:script>" & nl );
+		fileWrite( errorRoot & "/_includes/rethrow.bxm", "<div>" & nl & "<bx:script>throw( prc.prepared );</bx:script>" & nl );
+		fileWrite( errorRoot & "/linetext.bxm", "<p>a</p>" & nl & "<bx:script>throw( message = ""bad value at Line: 5 of the csv"" );</bx:script>" & nl );
 	}
 
 	function afterAll(){
-		if ( directoryExists( helperRoot ) ) {
-			directoryDelete( helperRoot, true );
+		for ( var dir in [ helperRoot, urlRoot, overrideRoot, errorRoot ] ) {
+			if ( directoryExists( dir ) ) {
+				directoryDelete( dir, true );
+			}
 		}
+	}
+
+	private function renderUrls( required struct urls ){
+		var cfg = { minify : false, tidyHtml : false, title : "T", "__ssg" : urls };
+		return new models.Renderer( urlRoot, {}, cfg ).render( { inFile : "urls.bxm", view : "urls", layout : "urls", content : "", fileExt : "html" } );
 	}
 
 	private function newRenderer( struct config = {} ){
@@ -21,7 +64,80 @@ class extends="testbox.system.BaseSpec" {
 		return new models.Renderer( expandPath( "/tests/fixtures/render-basic" ), { all : [ 1, 2 ] }, cfg );
 	}
 
+	private function renderError( required struct prc ){
+		var page = { view : "", layout : "none", content : "", fileExt : "html" };
+		page.append( prc );
+		try {
+			new models.Renderer( errorRoot, {}, { minify : false, tidyHtml : false } ).render( page );
+		} catch ( any e ) {
+			return { type : e.type, detail : e.detail, message : e.message };
+		}
+		return {};
+	}
+
 	function run(){
+		describe( "Renderer errors", () => {
+			it( "names the template and the line when a template fails", () => {
+				var caught = renderError( { inFile : "page.bxm" } );
+				expect( caught.type ?: "" ).toBe( "ssg.RenderError" );
+				expect( caught.detail ).toBe( "page.bxm" );
+				expect( caught.message ).toInclude( "noSuchFunction" );
+				expect( caught.message ).toMatch( " \(line 3\)$" );
+			} );
+
+			it( "names the view and its line when a view fails", () => {
+				var caught = renderError( { inFile : "ok.bxm", view : "badview", layout : "" } );
+				expect( caught.detail ).toBe( "_includes/badview.bxm" );
+				expect( caught.message ).toInclude( "noSuchViewFunction" );
+				expect( caught.message ).toMatch( " \(line 2\)$" );
+			} );
+
+			it( "names the layout and its line when a layout fails", () => {
+				var caught = renderError( { inFile : "x.md", content : "<p>md</p>", layout : "badlayout" } );
+				expect( caught.detail ).toBe( "_includes/layouts/badlayout.bxm" );
+				expect( caught.message ).toMatch( " \(line 4\)$" );
+			} );
+
+			it( "names the innermost site file when an included partial fails", () => {
+				var caught = renderError( { inFile : "withpartial.bxm" } );
+				expect( caught.detail ).toBe( "_includes/partials/bad.bxm" );
+				expect( caught.message ).toInclude( "noSuchPartialFunction" );
+				expect( caught.message ).toMatch( " \(line 2\)$" );
+			} );
+
+			it( "keeps a compile error's own position text and adds no line suffix", () => {
+				var caught = renderError( { inFile : "syntax.bxm" } );
+				expect( caught.detail ).toBe( "syntax.bxm" );
+				expect( caught.message ).toInclude( "Line: 3" );
+				expect( caught.message ).notToInclude( "(line" );
+			} );
+
+			it( "names the layout or view being included when the stack has no site frame", () => {
+				var prepared = createObject( "java", "java.lang.IllegalStateException" ).init( "prepared elsewhere" );
+				var caught   = renderError( { inFile : "x.md", content : "<p>md</p>", layout : "rethrow", prepared : prepared } );
+				expect( caught.detail ).toBe( "_includes/layouts/rethrow.bxm" );
+				expect( caught.message ).toInclude( "prepared elsewhere" );
+				expect( caught.message ).notToInclude( "(line" );
+				caught = renderError( { inFile : "ok.bxm", view : "rethrow", layout : "", prepared : prepared } );
+				expect( caught.detail ).toBe( "_includes/rethrow.bxm" );
+				expect( caught.message ).notToInclude( "(line" );
+			} );
+
+			it( "adds the line suffix to a runtime message that happens to contain Line: N", () => {
+				var caught = renderError( { inFile : "linetext.bxm" } );
+				expect( caught.detail ).toBe( "linetext.bxm" );
+				expect( caught.message ).toBe( "bad value at Line: 5 of the csv (line 2)" );
+			} );
+
+			it( "falls back to the given file with no line when no site frame is in the stack", () => {
+				var renderer = new models.Renderer( errorRoot, {}, { minify : false, tidyHtml : false } );
+				var failure  = renderer.describeFailure( { message : "boom", tagContext : [ { template : "/elsewhere/x.bxm", line : 7 } ] }, "page.bxm" );
+				expect( failure ).toBe( { file : "page.bxm", message : "boom" } );
+				failure = renderer.describeFailure( { message : "boom" }, "page.bxm" );
+				expect( failure ).toBe( { file : "page.bxm", message : "boom" } );
+			} );
+		} );
+
 		describe( "Renderer", () => {
 			it( "renders template, view and layout with helper functions and collections visible", () => {
 				var html = newRenderer().render( { inFile : "hello.bxm", title : "hi", view : "page", layout : "main", content : "", fileExt : "html" } );
@@ -88,6 +204,41 @@ class extends="testbox.system.BaseSpec" {
 				}
 				expect( caught.type ?: "" ).toBe( "ssg.RenderError" );
 				expect( caught.detail ?: "" ).toBe( "_includes/applicationHelper.bxm" );
+			} );
+
+			it( "exposes relUrl, absUrl and config to templates, views, layouts and helper functions", () => {
+				var html = renderUrls( { pathPrefix : "/repo", siteUrl : "https://ex.com/repo" } );
+				expect( html ).toBe( "[l:/repo/l|https://ex.com/repo/l|T|[v:/repo/v|https://ex.com/repo/v|T|[t:/repo/a/|https://ex.com/repo/b|T|/repo/c]]]" );
+			} );
+
+			it( "absUrl falls back to relUrl without an origin, and both work without baseUrl keys", () => {
+				expect( renderUrls( { pathPrefix : "/repo", siteUrl : "" } ) ).toBe( "[l:/repo/l|/repo/l|T|[v:/repo/v|/repo/v|T|[t:/repo/a/|/repo/b|T|/repo/c]]]" );
+				expect( renderUrls( {} ) ).toBe( "[l:/l|/l|T|[v:/v|/v|T|[t:/a/|/b|T|/c]]]" );
+				expect( renderUrls( { pathPrefix : "", siteUrl : "http://localhost:8080" } ) ).toBe( "[l:/l|http://localhost:8080/l|T|[v:/v|http://localhost:8080/v|T|[t:/a/|http://localhost:8080/b|T|/c]]]" );
+			} );
+
+			it( "returns an argument with a scheme, or starting with // or ##, unchanged from relUrl and absUrl", () => {
+				var passRoot = expandPath( "/tests/tmp/render-urls-passthrough" );
+				if ( directoryExists( passRoot ) ) {
+					directoryDelete( passRoot, true );
+				}
+				directoryCreate( passRoot, true );
+				var values = [ "https://x.example/a", "http://x.example", "mailto:a@b.example", "tel:+15551234", "//cdn.example/x.js" ];
+				var body   = values.map( ( value ) => "##relUrl( ""#value#"" )##,##absUrl( ""#value#"" )##" ).toList( "|" );
+				fileWrite( passRoot & "/page.bxm", "<bx:output>#body#|##relUrl( ""####top"" )##,##absUrl( ""####top"" )##|##relUrl( ""posts/x"" )##,##absUrl( ""posts/x"" )##</bx:output>" );
+				try {
+					var html = new models.Renderer( passRoot, {}, { minify : false, tidyHtml : false, "__ssg" : { pathPrefix : "/repo", siteUrl : "https://ex.com/repo" } } )
+						.render( { inFile : "page.bxm", view : "", layout : "none", content : "", fileExt : "html" } );
+				} finally {
+					directoryDelete( passRoot, true );
+				}
+				var expected = values.map( ( value ) => value & "," & value ).toList( "|" );
+				expect( html ).toBe( expected & "|##top,##top|/repo/posts/x,https://ex.com/repo/posts/x" );
+			} );
+
+			it( "lets a relUrl defined in applicationHelper.bxm win over the built-in one", () => {
+				var renderer = new models.Renderer( overrideRoot, {}, { minify : false, tidyHtml : false, "__ssg" : { pathPrefix : "/repo", siteUrl : "" } } );
+				expect( renderer.render( { inFile : "page.bxm", view : "", layout : "none", content : "", fileExt : "html" } ) ).toBe( "custom:x|/repo/y" );
 			} );
 		} );
 	}
