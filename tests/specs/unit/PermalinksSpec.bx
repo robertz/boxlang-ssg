@@ -33,6 +33,49 @@ class extends="testbox.system.BaseSpec" {
 			} );
 		} );
 
+		describe( "Permalinks.resolve with a pattern", () => {
+			beforeEach( () => {
+				variables.pl   = new models.Permalinks();
+				variables.when = createDateTime( 2026, 3, 7, 14, 5, 0 );
+			} );
+
+			var patternRows = [
+				{ inFile: "posts/2026-03-07-hello.md", meta: { pattern: "/:year/:month/:day/:slug/" }, permalink: "/2026/03/07/hello/", outFile: "2026/03/07/hello/index.html" },
+				{ inFile: "posts/2026-03-07-hello.md", meta: { pattern: "/:name/" }, permalink: "/2026-03-07-hello/", outFile: "2026-03-07-hello/index.html" },
+				{ inFile: "posts/hello.md", meta: { pattern: "/:year/:slug/", slug: "custom" }, permalink: "/2026/custom/", outFile: "2026/custom/index.html" },
+				{ inFile: "posts/hello.md", meta: { pattern: "/:title/", title: "Hello World" }, permalink: "/hello-world/", outFile: "hello-world/index.html" },
+				{ inFile: "posts/2026-03-07-hello.md", meta: { pattern: "/:title/", title: "  " }, permalink: "/hello/", outFile: "hello/index.html" },
+				{ inFile: "a/b/page.md", meta: { pattern: "/:dir/:slug/" }, permalink: "/a/b/page/", outFile: "a/b/page/index.html" },
+				{ inFile: "page.md", meta: { pattern: "/:dir/:slug/" }, permalink: "/page/", outFile: "page/index.html" },
+				{ inFile: "page.md", meta: { pattern: ":slug.html" }, permalink: "/page.html", outFile: "page.html" },
+				{ inFile: "feed.bxm", meta: { pattern: "/:slug/", fileExt: "xml" }, permalink: "/feed/", outFile: "feed/index.html" },
+				{ inFile: "posts/hello.md", meta: { pattern: "/:year/:slug/", permalink: "/fixed/" }, permalink: "/fixed/", outFile: "fixed/index.html" }
+			];
+
+			patternRows.each( ( row ) => {
+				it( "#row.inFile# #jsonSerialize( row.meta )# resolves to #row.permalink#", () => {
+					var meta = duplicate( row.meta );
+					meta.date = when;
+					var r = pl.resolve( row.inFile, meta );
+					expect( r.permalink ).toBe( row.permalink );
+					expect( r.outFile ).toBe( row.outFile );
+				} );
+			} );
+
+			it( "keeps the fileExt given in meta for a pattern result", () => {
+				expect( pl.resolve( "feed.bxm", { pattern: "/:slug.xml", fileExt: "rss", date: when } ).fileExt ).toBe( "rss" );
+				expect( pl.resolve( "feed.bxm", { pattern: "/:slug.xml", date: when } ).fileExt ).toBe( "xml" );
+			} );
+
+			it( "throws naming an unknown token", () => {
+				expect( () => pl.resolve( "x.md", { pattern: "/:year/:category/", date: when } ) ).toThrow( regex = ":category" );
+			} );
+
+			it( "ignores an empty pattern", () => {
+				expect( pl.resolve( "posts/x.md", { pattern: "", date: when } ).permalink ).toBe( "/posts/x/" );
+			} );
+		} );
+
 		describe( "Permalinks.fromPermalink", () => {
 			beforeEach( () => {
 				variables.pl = new models.Permalinks();

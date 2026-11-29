@@ -1,6 +1,7 @@
 class extends="testbox.system.BaseSpec" {
 
 	function beforeAll(){
+		variables.nl = char( 10 );
 		variables.root = expandPath( "/tests/tmp/site-collections" );
 		if ( directoryExists( root ) ) {
 			directoryDelete( root, true );
@@ -46,10 +47,60 @@ class extends="testbox.system.BaseSpec" {
 		}
 		fileWrite( baseUrlRoots.path & "/ssg-config.json", "{ ""baseUrl"": ""/repo"", ""title"": ""Base Site"" }" );
 		fileWrite( baseUrlRoots.none & "/ssg-config.json", "{ ""title"": ""Base Site"" }" );
+
+		variables.featureRoots = {};
+		for ( var name in [ "site-defaults", "site-filedates", "site-patterns" ] ) {
+			featureRoots[ name ] = copyToTmp( name );
+		}
+		featureRoots[ "site-patterns-prefixed" ] = copyToTmp( "site-patterns", "site-patterns-prefixed" );
+		fileWrite(
+			featureRoots[ "site-patterns-prefixed" ] & "/ssg-config.json",
+			"{ ""baseUrl"": ""/repo"", ""permalinks"": { ""post"": ""/:year/:month/:slug/"" } }"
+		);
+		for ( var path in directoryList( featureRoots[ "site-filedates" ], true, "path", "*.md" ) ) {
+			createObject( "java", "java.io.File" ).init( path ).setLastModified( parseDateTime( "2022-01-01" ).getTime() );
+		}
+
+		var defaultErrors = expandPath( "/tests/tmp/site-defaults-errors" );
+		featureRoots[ "site-defaults-errors" ] = defaultErrors;
+		recreate( defaultErrors );
+		directoryCreate( defaultErrors & "/bad" );
+		directoryCreate( defaultErrors & "/dup" );
+		directoryCreate( defaultErrors & "/list" );
+		fileWrite( defaultErrors & "/bad/_defaults.yml", "a: [1, 2" & nl );
+		fileWrite( defaultErrors & "/bad/page.md", "---" & nl & "title: Bad" & nl & "---" & nl & "x" & nl );
+		fileWrite( defaultErrors & "/dup/_defaults.yml", "a: 1" & nl );
+		fileWrite( defaultErrors & "/dup/_defaults.json", "{ ""a"": 2 }" );
+		fileWrite( defaultErrors & "/dup/one.md", "---" & nl & "title: One" & nl & "---" & nl & "x" & nl );
+		fileWrite( defaultErrors & "/dup/two.md", "---" & nl & "title: Two" & nl & "---" & nl & "x" & nl );
+		fileWrite( defaultErrors & "/list/_defaults.yml", "- a" & nl & "- b" & nl );
+		fileWrite( defaultErrors & "/list/page.md", "x" & nl );
+		fileWrite( defaultErrors & "/good.md", "---" & nl & "title: Good" & nl & "---" & nl & "x" & nl );
+
+		var badToken = expandPath( "/tests/tmp/site-pattern-token" );
+		featureRoots[ "site-pattern-token" ] = badToken;
+		recreate( badToken );
+		fileWrite( badToken & "/ssg-config.json", "{ ""permalinks"": { ""page"": ""/:year/:nope/"" } }" );
+		fileWrite( badToken & "/x.md", "---" & nl & "title: X" & nl & "---" & nl & "x" & nl );
+		fileWrite( badToken & "/y.md", "---" & nl & "title: Y" & nl & "type: other" & nl & "---" & nl & "y" & nl );
+	}
+
+	private function recreate( required string dir ){
+		if ( directoryExists( dir ) ) {
+			directoryDelete( dir, true );
+		}
+		directoryCreate( dir, true );
+	}
+
+	private function copyToTmp( required string fixture, string name = fixture ){
+		var target = expandPath( "/tests/tmp/" & name );
+		recreate( target );
+		directoryCopy( expandPath( "/tests/fixtures/" & fixture ), target, true );
+		return target;
 	}
 
 	function afterAll(){
-		for ( var dir in [ root, errorRoot, mergeRoot, badTypeRoot ].append( baseUrlRoots.valueArray(), true ) ) {
+		for ( var dir in [ root, errorRoot, mergeRoot, badTypeRoot ].append( baseUrlRoots.valueArray(), true ).append( featureRoots.valueArray(), true ) ) {
 			if ( directoryExists( dir ) ) {
 				directoryDelete( dir, true );
 			}
@@ -234,6 +285,127 @@ class extends="testbox.system.BaseSpec" {
 				expect( about.absoluteUrl ).toBe( "/about/" );
 				var blogs = site.templates.filter( ( prc ) => prc.inFile == "blog.bxm" );
 				expect( blogs[ 1 ].paginationInfo.href.next ).toBe( "/blog/page/2/" );
+			} );
+		} );
+
+		describe( "Site.load folder defaults", () => {
+			it( "applies own front matter over nearest folder, parent folders, layout front matter and built-ins", () => {
+				var site = loadSite( featureRoots[ "site-defaults" ] );
+				expect( site.errors ).toBeEmpty();
+				var a = byFile( site, "posts/deep/a.md" );
+				var b = byFile( site, "posts/deep/b.md" );
+				var c = byFile( site, "posts/c.md" );
+				var top = byFile( site, "top.md" );
+				expect( a.level ).toBe( "own" );
+				expect( a.author ).toBe( "Ann" );
+				expect( b.level ).toBe( "deep" );
+				expect( c.level ).toBe( "posts" );
+				expect( top.level ).toBe( "root" );
+				expect( b.tone ).toBe( "posts" );
+				expect( top.tone ).toBe( "root" );
+				expect( b.author ).toBe( "Root" );
+				expect( b.layoutOnly ).toBe( "L" );
+				expect( b.type ).toBe( "post" );
+				expect( b.view ).toBe( "post" );
+				expect( files( site.collections.post ) ).toBe( [ "posts/deep/n.md", "posts/c.md", "posts/deep/b.md", "posts/deep/a.md" ] );
+			} );
+
+			it( "lets a folder default fill a key the document leaves empty", () => {
+				expect( byFile( loadSite( featureRoots[ "site-defaults" ] ), "posts/deep/n.md" ).tone ).toBe( "posts" );
+			} );
+
+			it( "lets folder defaults override built-in defaults such as published", () => {
+				var site = loadSite( featureRoots[ "site-defaults" ] );
+				expect( files( site.templates ) ).notToInclude( "drafts/x.md" );
+				expect( files( loadSite( featureRoots[ "site-defaults" ], true ).templates ) ).toInclude( "drafts/x.md" );
+			} );
+
+			it( "treats a permalink from folder defaults as explicit", () => {
+				var one = byFile( loadSite( featureRoots[ "site-defaults" ] ), "special/one.md" );
+				expect( one.permalink ).toBe( "/special-one/" );
+				expect( one.outFile ).toBe( "special-one/index.html" );
+				expect( one._explicitPermalink ).toBeTrue();
+			} );
+
+			it( "never treats a defaults file as a document", () => {
+				var site = loadSite( featureRoots[ "site-defaults" ] );
+				expect( files( site.templates ).filter( ( f ) => f.findNoCase( "_defaults" ) ) ).toBeEmpty();
+			} );
+
+			it( "reports an unparsable defaults file, two defaults files in one folder, and a non-mapping, once each", () => {
+				var site   = loadSite( featureRoots[ "site-defaults-errors" ] );
+				var byName = {};
+				for ( var e in site.errors ) {
+					byName[ e.file ] = e.message;
+				}
+				expect( site.errors.len() ).toBe( 3 );
+				expect( byName ).toHaveKey( "bad/_defaults.yml" );
+				expect( byName[ "bad/_defaults.yml" ] ).toInclude( "YAML" );
+				expect( byName ).toHaveKey( "dup/_defaults.json" );
+				expect( byName[ "dup/_defaults.json" ] ).toInclude( "dup/_defaults.json" );
+				expect( byName[ "dup/_defaults.json" ] ).toInclude( "dup/_defaults.yml" );
+				expect( byName ).toHaveKey( "list/_defaults.yml" );
+				expect( byName[ "list/_defaults.yml" ] ).toInclude( "mapping" );
+				expect( files( site.templates ) ).toInclude( "good.md" );
+			} );
+		} );
+
+		describe( "Site.load dates from file names", () => {
+			it( "uses a YYYY-MM-DD- file name prefix when neither date nor publishDate is set", () => {
+				var site = loadSite( featureRoots[ "site-filedates" ] );
+				expect( site.errors ).toBeEmpty();
+				expect( site.warnings ).toBeEmpty();
+				expect( dateFormat( byFile( site, "posts/2024-02-03-dated.md" ).date, "yyyy-MM-dd" ) ).toBe( "2024-02-03" );
+				expect( dateFormat( byFile( site, "posts/2024-02-03-withdate.md" ).date, "yyyy-MM-dd" ) ).toBe( "2020-01-01" );
+				expect( dateFormat( byFile( site, "posts/2024-02-03-withpublish.md" ).date, "yyyy-MM-dd" ) ).toBe( "2020-05-06" );
+			} );
+
+			it( "falls through to the file modified time for an invalid date prefix or none", () => {
+				var site = loadSite( featureRoots[ "site-filedates" ] );
+				expect( dateFormat( byFile( site, "posts/2026-13-40-bad.md" ).date, "yyyy-MM-dd" ) ).toBe( "2022-01-01" );
+				expect( dateFormat( byFile( site, "posts/plain.md" ).date, "yyyy-MM-dd" ) ).toBe( "2022-01-01" );
+			} );
+
+			it( "keeps the date prefix in the default URL", () => {
+				var dated = byFile( loadSite( featureRoots[ "site-filedates" ] ), "posts/2024-02-03-dated.md" );
+				expect( dated.permalink ).toBe( "/posts/2024-02-03-dated/" );
+				expect( dated.outFile ).toBe( "posts/2024-02-03-dated/index.html" );
+				expect( dated.fileSlug ).toBe( "2024-02-03-dated" );
+			} );
+		} );
+
+		describe( "Site.load permalink patterns", () => {
+			it( "builds permalinks from the pattern configured for the document type", () => {
+				var site = loadSite( featureRoots[ "site-patterns" ] );
+				expect( site.errors ).toBeEmpty();
+				var hello = byFile( site, "posts/2024-02-03-hello.md" );
+				expect( hello.permalink ).toBe( "/2024/02/hello/" );
+				expect( hello.outFile ).toBe( "2024/02/hello/index.html" );
+				expect( hello._explicitPermalink ).toBeFalse();
+				expect( byFile( site, "about.md" ).permalink ).toBe( "/pages/about-us/" );
+				expect( byFile( site, "docs/guide.md" ).permalink ).toBe( "/pages/docs/guide/" );
+				expect( byFile( site, "docs/note.md" ).permalink ).toBe( "/docs/note/" );
+			} );
+
+			it( "lets an explicit permalink win, from front matter or folder defaults", () => {
+				var site = loadSite( featureRoots[ "site-patterns" ] );
+				expect( byFile( site, "posts/fixed.md" ).permalink ).toBe( "/fixed/" );
+				expect( byFile( site, "special/one.md" ).permalink ).toBe( "/special-one/" );
+			} );
+
+			it( "applies the baseUrl path prefix to pattern-built permalinks only", () => {
+				var hello = byFile( loadSite( featureRoots[ "site-patterns-prefixed" ] ), "posts/2024-02-03-hello.md" );
+				expect( hello.permalink ).toBe( "/repo/2024/02/hello/" );
+				expect( hello.outFile ).toBe( "2024/02/hello/index.html" );
+				expect( hello.absoluteUrl ).toBe( "/repo/2024/02/hello/" );
+			} );
+
+			it( "reports an unknown token as an error naming the document", () => {
+				var site = loadSite( featureRoots[ "site-pattern-token" ] );
+				expect( site.errors.len() ).toBe( 1 );
+				expect( site.errors[ 1 ].file ).toBe( "x.md" );
+				expect( site.errors[ 1 ].message ).toInclude( ":nope" );
+				expect( files( site.templates ) ).toBe( [ "y.md" ] );
 			} );
 		} );
 	}

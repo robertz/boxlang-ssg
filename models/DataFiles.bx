@@ -1,0 +1,151 @@
+class {
+
+	variables.extensions = [ "json", "yml", "yaml", "csv" ];
+
+	function load( required string root, required array errors ){
+		var global  = {};
+		var dataDir = root & "/_data";
+		if ( !directoryExists( dataDir ) ) {
+			return global;
+		}
+		var sources = {};
+		var found   = directoryList( dataDir, true, "path", "", "", "file" )
+			.map( ( absolute ) => absolute.replace( "\", "/", "all" ) )
+			.filter( ( absolute ) => isDataFile( absolute ) )
+			.sort( "text" );
+		for ( var absolute in found ) {
+			var relative = absolute.mid( len( dataDir ) + 2, len( absolute ) );
+			var parts    = relative.listToArray( "/" );
+			var stem     = parts.last().listFirst( "." );
+			var keyPath  = relative.reReplace( "[^/]*$", "" ) & stem;
+			if ( sources.keyExists( keyPath ) ) {
+				errors.append( {
+					file    : "_data/" & relative,
+					message : "_data/#sources[ keyPath ]# and _data/#relative# both define the data key ""#keyPath.replace( "/", ".", "all" )#"""
+				} );
+				continue;
+			}
+			sources[ keyPath ] = relative;
+			var target = global;
+			for ( var i = 1; i < parts.len(); i++ ) {
+				if ( !target.keyExists( parts[ i ] ) ) {
+					target[ parts[ i ] ] = {};
+				}
+				target = target[ parts[ i ] ];
+			}
+			try {
+				target[ stem ] = read( absolute );
+			} catch ( any e ) {
+				errors.append( { file : "_data/" & relative, message : e.message } );
+			}
+		}
+		return global;
+	}
+
+	private function isDataFile( required string path ){
+		return path.contains( "." ) && extensions.findNoCase( listLast( path, "." ) ) > 0;
+	}
+
+	function read( required string absolute ){
+		var extension = lCase( listLast( absolute, "." ) );
+		var text      = fileRead( absolute, "utf-8" );
+		if ( extension == "json" ) {
+			try {
+				return jsonDeserialize( text );
+			} catch ( any e ) {
+				throw( type = "ssg.DataError", message = "Invalid JSON: " & e.message );
+			}
+		}
+		if ( extension == "csv" ) {
+			try {
+				return parseCsv( text );
+			} catch ( any e ) {
+				throw( type = "ssg.DataError", message = "Invalid CSV: " & e.message );
+			}
+		}
+		if ( !len( trim( text ) ) ) {
+			return {};
+		}
+		try {
+			return yamlDeserialize( text );
+		} catch ( any e ) {
+			throw( type = "ssg.DataError", message = "Invalid YAML: " & e.message );
+		}
+	}
+
+	function parseCsv( required string text ){
+		var records = csvRecords( text );
+		while ( records.len() && records.last().len() == 1 && !len( records.last()[ 1 ] ) ) {
+			records.deleteAt( records.len() );
+		}
+		if ( !records.len() ) {
+			return [];
+		}
+		var header = records[ 1 ];
+		var rows   = [];
+		for ( var r = 2; r <= records.len(); r++ ) {
+			var fields = records[ r ];
+			if ( fields.len() != header.len() ) {
+				throw( message = "row #r# has #fields.len()# fields, the header has #header.len()#" );
+			}
+			var row = [:];
+			for ( var c = 1; c <= header.len(); c++ ) {
+				row[ header[ c ] ] = fields[ c ];
+			}
+			rows.append( row );
+		}
+		return rows;
+	}
+
+	private function csvRecords( required string text ){
+		var source = text.len() && text.left( 1 ) == char( 65279 ) ? text.mid( 2, text.len() ) : text;
+		source     = source.replace( char( 13 ) & char( 10 ), char( 10 ), "all" );
+		var quote  = """";
+		var records = [];
+		var fields  = [];
+		var field   = createObject( "java", "java.lang.StringBuilder" ).init();
+		var quoted  = false;
+		var i       = 1;
+		var length  = source.len();
+		if ( !length ) {
+			return records;
+		}
+		while ( i <= length ) {
+			var ch = source.mid( i, 1 );
+			if ( quoted ) {
+				if ( ch == quote ) {
+					if ( i < length && source.mid( i + 1, 1 ) == quote ) {
+						field.append( quote );
+						i++;
+					} else {
+						quoted = false;
+					}
+				} else {
+					field.append( ch );
+				}
+			} else if ( ch == quote ) {
+				quoted = true;
+			} else if ( ch == "," ) {
+				fields.append( field.toString() );
+				field.setLength( 0 );
+			} else if ( ch == char( 10 ) ) {
+				fields.append( field.toString() );
+				records.append( fields );
+				fields = [];
+				field.setLength( 0 );
+			} else {
+				field.append( ch );
+			}
+			i++;
+		}
+		if ( quoted ) {
+			throw( message = "unterminated quoted field" );
+		}
+		if ( source.right( 1 ) != char( 10 ) ) {
+			fields.append( field.toString() );
+			records.append( fields );
+		}
+		return records;
+	}
+
+}

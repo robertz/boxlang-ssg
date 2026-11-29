@@ -6,12 +6,14 @@ class {
 		var warnings  = [];
 		var root      = config.siteRoot;
 		var includes  = loadIncludes( root, errors, warnings );
-		var global    = loadGlobalData( root, errors );
+		var global    = new DataFiles().load( root, errors );
 		var templates = [];
+		var folders   = {};
 
 		for ( var inFile in new Discovery().find( config ) ) {
 			try {
-				var prc = buildPrc( root, inFile, includes, errors, warnings );
+				var defaults = folderDefaults( root, parentDir( inFile ), folders, errors );
+				var prc      = buildPrc( root, inFile, includes, defaults, config.permalinks ?: {}, errors, warnings );
 				if ( !prc.isEmpty() && isIncluded( prc, options, buildTime ) ) {
 					templates.append( prc );
 				}
@@ -114,6 +116,8 @@ class {
 		required string root,
 		required string inFile,
 		required struct includes,
+		required struct inherited,
+		required struct permalinks,
 		required array errors,
 		required array warnings
 	){
@@ -122,7 +126,10 @@ class {
 		if ( isNull( parsed ) ) {
 			return {};
 		}
-		var data     = parsed.data;
+		// Precedence, highest first: the document's front matter, folder _defaults (nearest folder first),
+		// built-in defaults, then layout and view front matter, which only fill keys still missing. Built-ins
+		// come before layout/view so that a layout cannot set title, type, view and the like (1.0 behaviour).
+		var data     = withDefaults( inherited, parsed.data );
 		var modified = getFileInfo( absolute ).lastModified;
 		var defaults = {
 			"build_start"            : "",
@@ -169,7 +176,7 @@ class {
 			prc.view = prc.type;
 		}
 
-		var meta = {};
+		var meta = { "pattern" : permalinks[ lCase( trim( prc.type ) ) ] ?: "", "date" : prc.date, "title" : prc.title };
 		for ( var key in [ "permalink", "fileExt", "slug" ] ) {
 			if ( data.keyExists( key ) && isSimpleValue( data[ key ] ) ) {
 				meta[ key ] = data[ key ];
@@ -217,7 +224,71 @@ class {
 			}
 			warnings.append( { file : inFile, message : "#key# is not a valid date; ignored" } );
 		}
-		return parseDateTime( modified );
+		var named = fileNameDate( inFile );
+		return isNull( named ) ? parseDateTime( modified ) : named;
+	}
+
+	private function fileNameDate( required string inFile ){
+		var name  = getFileFromPath( inFile );
+		var found = name.reFind( "^([0-9]{4})-([0-9]{2})-([0-9]{2})-", 1, true );
+		if ( !found.pos[ 1 ] ) {
+			return;
+		}
+		var year  = val( name.mid( found.pos[ 2 ], 4 ) );
+		var month = val( name.mid( found.pos[ 3 ], 2 ) );
+		var day   = val( name.mid( found.pos[ 4 ], 2 ) );
+		if ( month < 1 || month > 12 || day < 1 || day > daysInMonth( createDate( year, month, 1 ) ) ) {
+			return;
+		}
+		return createDate( year, month, day );
+	}
+
+	private function withDefaults( required struct inherited, required struct data ){
+		if ( inherited.isEmpty() ) {
+			return data;
+		}
+		var merged = duplicate( inherited );
+		merged.append( data.filter( ( key ) => data.keyExists( key ) || !merged.keyExists( key ) ) );
+		return merged;
+	}
+
+	private function folderDefaults( required string root, required string dir, required struct cache, required array errors ){
+		if ( cache.keyExists( dir ) ) {
+			return cache[ dir ];
+		}
+		var merged = len( dir ) ? duplicate( folderDefaults( root, parentDir( dir ), cache, errors ) ) : {};
+		merged.append( readDefaults( root, dir, errors ) );
+		cache[ dir ] = merged;
+		return merged;
+	}
+
+	private function readDefaults( required string root, required string dir, required array errors ){
+		var prefix = len( dir ) ? dir & "/" : "";
+		var found  = [ "_defaults.yml", "_defaults.yaml", "_defaults.json" ]
+			.map( ( name ) => prefix & name )
+			.filter( ( relative ) => fileExists( root & "/" & relative ) );
+		if ( !found.len() ) {
+			return {};
+		}
+		if ( found.len() > 1 ) {
+			errors.append( { file : found.last(), message : "#found.toList( " and " )# both supply folder defaults; keep one" } );
+			return {};
+		}
+		try {
+			var defaults = new DataFiles().read( root & "/" & found[ 1 ] );
+		} catch ( any e ) {
+			errors.append( { file : found[ 1 ], message : e.message } );
+			return {};
+		}
+		if ( !isStruct( defaults ) ) {
+			errors.append( { file : found[ 1 ], message : "Folder defaults must be a mapping of front matter keys" } );
+			return {};
+		}
+		return defaults;
+	}
+
+	private function parentDir( required string path ){
+		return path.find( "/" ) ? path.reReplace( "/[^/]*$", "" ) : "";
 	}
 
 	private function isIncluded( required struct prc, required struct options, required any buildTime ){
@@ -271,32 +342,6 @@ class {
 			}
 		}
 		return includes;
-	}
-
-	private function loadGlobalData( required string root, required array errors ){
-		var global  = {};
-		var dataDir = root & "/_data";
-		if ( !directoryExists( dataDir ) ) {
-			return global;
-		}
-		for ( var absolute in directoryList( dataDir, true, "path", "*.json" ) ) {
-			var relative = absolute.replace( "\", "/", "all" ).mid( len( dataDir ) + 2, len( absolute ) );
-			var parts    = relative.listToArray( "/" );
-			var stem     = parts.last().listFirst( "." );
-			var target   = global;
-			for ( var i = 1; i < parts.len(); i++ ) {
-				if ( !target.keyExists( parts[ i ] ) ) {
-					target[ parts[ i ] ] = {};
-				}
-				target = target[ parts[ i ] ];
-			}
-			try {
-				target[ stem ] = jsonDeserialize( fileRead( absolute, "utf-8" ) );
-			} catch ( any e ) {
-				errors.append( { file : "_data/" & relative, message : "Invalid JSON: " & e.message } );
-			}
-		}
-		return global;
 	}
 
 }

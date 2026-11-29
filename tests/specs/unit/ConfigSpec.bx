@@ -201,6 +201,24 @@ class extends="testbox.system.BaseSpec" {
 				expect( loadWith( "{ ""title"": ""My Site"" }" ).title ).toBe( "My Site" );
 			} );
 
+			it( "defaults permalinks to an empty struct and keeps configured patterns", () => {
+				expect( loadWith( "{}" ).permalinks ).toBe( {} );
+				var cfg = loadWith( "{ ""permalinks"": { ""post"": ""/:year/:month/:slug/"" } }" );
+				expect( cfg.permalinks.post ).toBe( "/:year/:month/:slug/" );
+			} );
+
+			it( "rejects permalinks that are not a struct of strings naming permalinks", () => {
+				for ( var json in [ """/:slug/""", "[]", "null", "{ ""post"": 1 }", "{ ""post"": { ""a"": ""b"" } }" ] ) {
+					try {
+						loadWith( "{ ""permalinks"": #json# }" );
+						fail( "expected ssg.ConfigError for " & json );
+					} catch ( any e ) {
+						expect( e.type ).toBe( "ssg.ConfigError", json );
+						expect( e.message ).toInclude( "permalinks" );
+					}
+				}
+			} );
+
 			it( "applies a baseUrl override over the configured value", () => {
 				var cfg = loadWith( "{ ""baseUrl"": ""bad"" }", { baseUrl : "http://localhost:8080" } );
 				expect( cfg.pathPrefix ).toBe( "" );

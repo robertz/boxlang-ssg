@@ -64,6 +64,21 @@ class extends="testbox.system.BaseSpec" {
 				expect( read( root, "assets/site.css" ) ).toInclude( "color: black" );
 			} );
 
+			it( "builds a site with folder defaults, YAML data and patterns without writing _defaults files", () => {
+				var root = copyFixture( "build-basic", "build-features" );
+				var nl   = char( 10 );
+				fileWrite( root & "/posts/_defaults.yml", "author: Folder" & nl );
+				fileWrite( root & "/_defaults.json", "{ ""layout"": ""main"" }" );
+				fileWrite( root & "/_data/menu.yml", "- Home" & nl );
+				fileWrite( root & "/ssg-config.json", "{ ""passthru"": [ ""assets"" ], ""permalinks"": { ""post"": ""/:year/:slug/"" } }" );
+				fileWrite( root & "/posts/2023-04-05-dated.md", "---" & nl & "title: Dated" & nl & "type: post" & nl & "---" & nl & "Dated body" & nl );
+				var result = build( root );
+				expect( result.errors ).toBeEmpty();
+				expect( result.written ).toInclude( "2023/dated/index.html" );
+				expect( read( root, "2023/dated/index.html" ) ).toInclude( "Dated body" );
+				expect( outputFiles( root ).keyArray().filter( ( path ) => path.findNoCase( "_defaults" ) || path.findNoCase( "menu" ) ) ).toBeEmpty();
+			} );
+
 			it( "404.md with layout: none is written without the layout", () => {
 				var root   = copyFixture( "build-basic" );
 				var result = build( root );
