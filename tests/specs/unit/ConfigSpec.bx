@@ -74,6 +74,32 @@ class extends="testbox.system.BaseSpec" {
 				}
 			} );
 
+			it( "throws ssg.ConfigError naming outputDir when it is JSON null", () => {
+				try {
+					config.load( expandPath( "/tests/fixtures/config-null" ) );
+					fail( "expected ssg.ConfigError" );
+				} catch ( any e ) {
+					expect( e.type ).toBe( "ssg.ConfigError" );
+					expect( e.message ).toInclude( "outputDir" );
+				}
+			} );
+
+			it( "keeps a Windows drive prefix when resolving outputPath", () => {
+				expect( config.resolveOutputPath( "C:/Users/me/site", "_site" ) ).toBe( "C:/Users/me/site/_site" );
+				expect( config.resolveOutputPath( "C:/Users/me/site", "./build/../public/" ) ).toBe( "C:/Users/me/site/public" );
+				expect( config.resolveOutputPath( "C:/Users/me/site", "C:/Users/me/site/out" ) ).toBe( "C:/Users/me/site/out" );
+				expect( config.resolveOutputPath( "/home/me/site", "_site" ) ).toBe( "/home/me/site/_site" );
+				for ( var outside in [ "../x", "D:/Users/me/site/_site", "/Users/me/site/_site", "../../../../..", "." ] ) {
+					try {
+						config.resolveOutputPath( "C:/Users/me/site", outside );
+						fail( "expected ssg.ConfigError for " & outside );
+					} catch ( any e ) {
+						expect( e.type ).toBe( "ssg.ConfigError", outside );
+						expect( e.message ).toInclude( "outputDir", outside );
+					}
+				}
+			} );
+
 			it( "throws ssg.ConfigError naming the key on a non-boolean flag", () => {
 				try {
 					config.load( expandPath( "/tests/fixtures/config-badbool" ) );

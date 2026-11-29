@@ -15,9 +15,6 @@ class {
 		try {
 			return dispatch( args );
 		} catch ( any e ) {
-			if ( e.type.startsWith( "ssg." ) ) {
-				rethrow;
-			}
 			out( "Error: " & e.message );
 			return 2;
 		}
@@ -82,8 +79,8 @@ class {
 					break;
 				case "--port":
 					var port = flagValue( args, i );
-					if ( !reFind( "^[0-9]+$", port ) || val( port ) < 1 ) {
-						throw( type = "ssg.UsageError", message = "--port must be a positive integer, got ""#port#""" );
+					if ( !reFind( "^[0-9]+$", port ) || val( port ) < 1 || val( port ) > 65535 ) {
+						throw( type = "ssg.UsageError", message = "--port must be an integer from 1 to 65535, got ""#port#""" );
 					}
 					parsed.options.port = val( port );
 					i++;

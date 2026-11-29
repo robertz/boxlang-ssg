@@ -26,12 +26,7 @@ class {
 
 		validateTypes( cfg );
 
-		var relative = cfg.outputDir.replace( "\", "/", "all" );
-		var absolute = relative.reFind( "^(/|[A-Za-z]:/)" ) > 0;
-		var outputPath = normalisePath( absolute ? relative : root & "/" & relative );
-		if ( outputPath == root || !outputPath.startsWith( root & "/" ) ) {
-			throw( type = "ssg.ConfigError", message = "ssg-config.json: outputDir ""#cfg.outputDir#"" must be a directory inside the site root" );
-		}
+		var outputPath = resolveOutputPath( root, cfg.outputDir );
 
 		cfg.outputDir  = outputPath.mid( len( root ) + 2, len( outputPath ) );
 		cfg.siteRoot   = root;
@@ -39,7 +34,22 @@ class {
 		return cfg;
 	}
 
+	function resolveOutputPath( required string root, required string outputDir ){
+		var relative   = outputDir.replace( "\", "/", "all" );
+		var absolute   = relative.reFind( "^(/|[A-Za-z]:/)" ) > 0;
+		var outputPath = normalisePath( absolute ? relative : root & "/" & relative );
+		if ( outputPath == root || !outputPath.startsWith( root & "/" ) ) {
+			throw( type = "ssg.ConfigError", message = "ssg-config.json: outputDir ""#outputDir#"" must be a directory inside the site root" );
+		}
+		return outputPath;
+	}
+
 	private function validateTypes( required struct cfg ){
+		for ( var key in [ "outputDir", "passthru", "ignore", "minify", "tidyHtml" ] ) {
+			if ( !cfg.keyExists( key ) ) {
+				throw( type = "ssg.ConfigError", message = "ssg-config.json: #key# must not be null" );
+			}
+		}
 		if ( !isString( cfg.outputDir ) ) {
 			throw( type = "ssg.ConfigError", message = "ssg-config.json: outputDir must be a string" );
 		}
@@ -60,8 +70,14 @@ class {
 	}
 
 	private function normalisePath( required string path ){
+		var segments = path.listToArray( "/" );
+		var prefix   = path.startsWith( "/" ) ? "/" : "";
+		if ( !len( prefix ) && segments.len() && segments[ 1 ].reFind( "^[A-Za-z]:$" ) ) {
+			prefix = segments[ 1 ] & "/";
+			segments.deleteAt( 1 );
+		}
 		var parts = [];
-		for ( var part in path.listToArray( "/" ) ) {
+		for ( var part in segments ) {
 			if ( part == "." ) {
 				continue;
 			}
@@ -73,7 +89,7 @@ class {
 			}
 			parts.append( part );
 		}
-		return "/" & parts.toList( "/" );
+		return prefix & parts.toList( "/" );
 	}
 
 	private function trimTrailingSlash( required string path ){

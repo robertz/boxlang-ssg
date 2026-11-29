@@ -7,7 +7,7 @@ class {
 			skipDirs.append( entry.replace( "\", "/", "all" ).reReplace( "^\./|/+$", "", "all" ) );
 		}
 
-		return directoryList( root, true, "path" )
+		return directoryList( root, true, "path", "", "", "file" )
 			.map( ( absolute ) => absolute.replace( "\", "/", "all" ).mid( len( root ) + 2, len( absolute ) ) )
 			.filter( ( relative ) => isRenderable( relative, skipDirs ) )
 			.sort( "text" );

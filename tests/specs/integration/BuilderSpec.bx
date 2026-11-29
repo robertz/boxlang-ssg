@@ -144,6 +144,28 @@ class extends="testbox.system.BaseSpec" {
 				expect( directoryExists( root & "/_site" ) ).toBeFalse();
 			} );
 
+			it( "rejects a passthru entry that is empty, the site root, absolute or contains .., before writing anything", () => {
+				var outside = variables.tmpRoot & "/passthru-outside";
+				if ( directoryExists( outside ) ) {
+					directoryDelete( outside, true );
+				}
+				directoryCreate( outside, true );
+				fileWrite( outside & "/a.txt", "a" );
+				variables.copies.append( outside );
+				var root = copyFixture( "build-bare", "build-passthru-escape" );
+				for ( var entry in [ "../passthru-outside", "assets/../../passthru-outside", ".", "./", "", outside ] ) {
+					fileWrite( root & "/ssg-config.json", jsonSerialize( { "passthru" : [ entry ] } ) );
+					var result = build( root );
+					expect( result.errors.len() ).toBe( 1, entry );
+					expect( result.errors[ 1 ].file ).toBe( "ssg-config.json", entry );
+					expect( result.errors[ 1 ].message ).toBe( "passthru entry ""#entry#"" must be a path inside the site root", entry );
+					expect( result.written ).toBeEmpty( entry );
+					expect( directoryExists( root & "/_site" ) ).toBeFalse( entry );
+					expect( directoryExists( root & "/passthru-outside" ) ).toBeFalse( entry );
+					expect( directoryList( outside, true, "name" ) ).toBe( [ "a.txt" ], entry );
+				}
+			} );
+
 			it( "builds a bare site with no _includes, _data or config", () => {
 				var root   = copyFixture( "build-bare" );
 				var result = build( root );

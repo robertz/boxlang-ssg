@@ -47,6 +47,8 @@ class {
 			executable,
 			"--webroot",
 			config.outputPath,
+			"--host",
+			"127.0.0.1",
 			"--port",
 			toString( options.port )
 		] );

@@ -10,9 +10,13 @@ class {
 		var templates = [];
 
 		for ( var inFile in new Discovery().find( config ) ) {
-			var prc = buildPrc( root, inFile, includes, errors, warnings );
-			if ( !prc.isEmpty() && isIncluded( prc, options, buildTime ) ) {
-				templates.append( prc );
+			try {
+				var prc = buildPrc( root, inFile, includes, errors, warnings );
+				if ( !prc.isEmpty() && isIncluded( prc, options, buildTime ) ) {
+					templates.append( prc );
+				}
+			} catch ( any e ) {
+				errors.append( { file : inFile, message : e.message } );
 			}
 		}
 
@@ -121,6 +125,10 @@ class {
 				prc[ key ] = value;
 			}
 		} );
+		// buildCollections lower-cases type; a list or mapping would fail there, where the file is no longer known
+		if ( !isSimpleValue( prc.type ) ) {
+			throw( type = "ssg.FrontMatterError", message = "type must be a single value, not a list or mapping" );
+		}
 
 		prc.content            = inFile.lCase().endsWith( ".bxm" ) ? parsed.body : markdown( parsed.body );
 		prc.date               = resolveDate( data, modified, inFile, warnings );

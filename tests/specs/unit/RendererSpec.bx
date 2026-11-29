@@ -51,6 +51,13 @@ class extends="testbox.system.BaseSpec" {
 				expect( html ).toBe( "<p>md</p>" );
 			} );
 
+			it( "renders the view but no layout when layout is empty or missing", () => {
+				var html = newRenderer().render( { inFile : "x.md", view : "page", layout : "", content : "<p>md</p>", fileExt : "html" } );
+				expect( html ).toBe( "<main><p>md</p></main>" );
+				html = newRenderer().render( { inFile : "x.md", view : "page", content : "<p>md</p>", fileExt : "html" } );
+				expect( html ).toBe( "<main><p>md</p></main>" );
+			} );
+
 			it( "skips a missing view or layout silently", () => {
 				var html = newRenderer().render( { inFile : "x.md", view : "nope", layout : "gone", content : "<p>md</p>", fileExt : "html" } );
 				expect( html ).toBe( "<p>md</p>" );

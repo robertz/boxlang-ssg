@@ -25,10 +25,18 @@ class extends="testbox.system.BaseSpec" {
 		directoryCreate( mergeRoot, true );
 		var nl = char( 10 );
 		fileWrite( mergeRoot & "/empty.md", "---" & nl & "view:" & nl & "title:" & nl & "---" & nl & "Body" & nl );
+
+		variables.badTypeRoot = expandPath( "/tests/tmp/site-badtype" );
+		if ( directoryExists( badTypeRoot ) ) {
+			directoryDelete( badTypeRoot, true );
+		}
+		directoryCreate( badTypeRoot, true );
+		fileWrite( badTypeRoot & "/listtype.md", "---" & nl & "type:" & nl & "  - a" & nl & "  - b" & nl & "---" & nl & "Body" & nl );
+		fileWrite( badTypeRoot & "/good.md", "---" & nl & "title: Good" & nl & "---" & nl & "Good body" & nl );
 	}
 
 	function afterAll(){
-		for ( var dir in [ root, errorRoot, mergeRoot ] ) {
+		for ( var dir in [ root, errorRoot, mergeRoot, badTypeRoot ] ) {
 			if ( directoryExists( dir ) ) {
 				directoryDelete( dir, true );
 			}
@@ -157,6 +165,14 @@ class extends="testbox.system.BaseSpec" {
 				var page = byFile( site, "empty.md" );
 				expect( page.view ).toBe( "page" );
 				expect( page.title ).toBe( "" );
+			} );
+
+			it( "records an unexpected failure while loading a document in errors with the file and continues", () => {
+				var site = loadSite( badTypeRoot );
+				expect( site.errors.len() ).toBe( 1 );
+				expect( site.errors[ 1 ].file ).toBe( "listtype.md" );
+				expect( site.errors[ 1 ].message ).toInclude( "type" );
+				expect( files( site.templates ) ).toBe( [ "good.md" ] );
 			} );
 		} );
 	}

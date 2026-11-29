@@ -33,9 +33,9 @@ class {
 		arguments.prc = structCopy( prc );
 
 		var renderedHtml = "";
-		var useIncludes  = len( prc.layout ?: "" ) && prc.layout != "none";
+		var useIncludes  = ( prc.layout ?: "" ) != "none";
 		var hasView      = useIncludes && len( prc.view ?: "" ) && fileExists( variables.siteRoot & "/_includes/" & prc.view & ".bxm" );
-		var hasLayout    = useIncludes && fileExists( variables.siteRoot & "/_includes/layouts/" & prc.layout & ".bxm" );
+		var hasLayout    = useIncludes && len( prc.layout ?: "" ) && fileExists( variables.siteRoot & "/_includes/layouts/" & prc.layout & ".bxm" );
 		var isMarkup     = prc.inFile.lCase().endsWith( ".bxm" );
 
 		try {

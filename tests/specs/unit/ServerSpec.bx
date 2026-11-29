@@ -74,6 +74,19 @@ class extends="testbox.system.BaseSpec" {
 				expect( lines.last() ).toBe( "/usr/bin/false exited with code 1 (is port 8097 already in use?)" );
 				expect( fileExists( root & "/_site/index.html" ) ).toBeTrue();
 			} );
+
+			it( "serve starts the miniserver bound to 127.0.0.1", () => {
+				var root    = copyFixture( "build-basic", "host" );
+				var argsLog = variables.tmpRoot & "/host-args.txt";
+				var fake    = variables.tmpRoot & "/fake-miniserver";
+				fileWrite( fake, "##!/bin/sh" & char( 10 ) & "echo ""$@"" > """ & argsLog & """" & char( 10 ) & "exit 1" & char( 10 ) );
+				createObject( "java", "java.io.File" ).init( fake ).setExecutable( true );
+				var ssgServer = prepareMock( new models.Server( fake ) );
+				ssgServer.$( "out" );
+				expect( ssgServer.serve( root, { source : root, verbose : false, drafts : false, port : 8096 } ) ).toBe( 2 );
+				expect( fileRead( argsLog ) ).toInclude( "--host 127.0.0.1" );
+				expect( fileRead( argsLog ) ).toInclude( "--port 8096" );
+			} );
 		} );
 	}
 

@@ -46,6 +46,15 @@ class extends="testbox.system.BaseSpec" {
 				expect( found ).notToInclude( "public/x.md" );
 				expect( found ).toInclude( "index.md" );
 			} );
+
+			it( "lists files only, so a directory named like a document is not returned", () => {
+				directoryCreate( root & "/notes.md", true, true );
+				fileWrite( root & "/notes.md/inside.md", "x" );
+				var cfg = new models.Config().load( root );
+				var found = new models.Discovery().find( cfg );
+				expect( found ).notToInclude( "notes.md" );
+				expect( found ).toInclude( "notes.md/inside.md" );
+			} );
 		} );
 	}
 

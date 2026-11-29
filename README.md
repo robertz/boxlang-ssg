@@ -18,11 +18,13 @@ install-bx-module boxlang-ssg bx-yaml bx-markdown bx-jsoup
 
 `install-bx-module` installs only the modules you name; it does not read the dependencies declared in this module's `box.json`. That is why the three modules the generator needs (`bx-yaml`, `bx-markdown`, `bx-jsoup`) are listed explicitly. If one is missing, `build` and `serve` stop with exit code 2 and print the exact `install-bx-module` command to run.
 
-Add `--local` to install into `./boxlang_modules/` of the current folder instead of the BoxLang home.
+Add `--local` to install into `./boxlang_modules/` of the current folder instead of the BoxLang home. BoxLang only finds locally installed modules when it runs from the folder that holds `boxlang_modules/`; see the quick start below.
 
 CommandBox users can run `box install boxlang-ssg` instead. CommandBox installs `boxlang-modules` packages into the BoxLang home (`~/.boxlang/modules/`) and does install the declared dependencies.
 
 ## Quick start
+
+With the modules installed in the BoxLang home (the default, without `--local`):
 
 ```sh
 boxlang module:ssg init my-site
@@ -32,6 +34,14 @@ boxlang module:ssg serve
 ```
 
 `init` copies the starter site into `my-site/`. `build` writes the site to `my-site/_site/`. `serve` builds, serves `_site/` at <http://localhost:8080/> and rebuilds when you change a file. Stop it with Ctrl-C.
+
+If you installed with `--local`, stay in the folder that holds `boxlang_modules/` and point each command at the site with `--source`; after `cd my-site` BoxLang no longer finds the module and fails with "module [ssg] does not exist":
+
+```sh
+boxlang module:ssg init my-site
+boxlang module:ssg build --source my-site
+boxlang module:ssg serve --source my-site
+```
 
 ## Commands and flags
 

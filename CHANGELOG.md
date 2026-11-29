@@ -35,3 +35,6 @@
 - In `.bxm` files a leading comment that is not a YAML mapping is treated as an ordinary comment with a warning.
 - Two documents that resolve to the same output file, a missing `passthru` entry, invalid config, and front matter/pagination/render errors now fail the build with exit code 2 instead of being skipped silently.
 - Bootstrap JS, jQuery and Popper removed from the starter layout.
+- `prc.inFile` and `prc.outFile` are now paths relative to the site root and the output folder (they were absolute paths), and `prc.date` is always a date object.
+- A `passthru` entry that is empty, `.`, an absolute path or contains `..` now fails the build; entries must be paths inside the site root.
+- `serve` binds the server to `127.0.0.1`, so the site is only reachable from your own machine.

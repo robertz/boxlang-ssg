@@ -98,10 +98,16 @@ class {
 	}
 
 	private function findMissingPassthru( required struct config ){
-		var errors = [];
-		for ( var entry in passthruEntries( config ) ) {
+		var errors  = [];
+		var entries = passthruEntries( config );
+		for ( var i = 1; i <= entries.len(); i++ ) {
+			var entry = entries[ i ];
+			if ( !len( entry ) || entry == "." || entry.reFind( "^(/|[A-Za-z]:)" ) || entry.listToArray( "/" ).find( ".." ) ) {
+				errors.append( { file : "ssg-config.json", message : "passthru entry ""#config.passthru[ i ]#"" must be a path inside the site root" } );
+				continue;
+			}
 			var source = config.siteRoot & "/" & entry;
-			if ( !len( entry ) || !( fileExists( source ) || directoryExists( source ) ) ) {
+			if ( !( fileExists( source ) || directoryExists( source ) ) ) {
 				errors.append( { file : "ssg-config.json", message : "passthru entry ""#entry#"" does not exist" } );
 			}
 		}

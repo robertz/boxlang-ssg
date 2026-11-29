@@ -62,6 +62,11 @@ class extends="testbox.system.BaseSpec" {
 				expect( () => new models.Cli().parse( [ "serve", "--port", "0" ] ) ).toThrow( "ssg.UsageError" );
 				expect( () => new models.Cli().parse( [ "serve", "--port", "1.5" ] ) ).toThrow( "ssg.UsageError" );
 			} );
+
+			it( "parse: --port above 65535 is a usage error", () => {
+				expect( () => new models.Cli().parse( [ "serve", "--port", "65536" ] ) ).toThrow( "ssg.UsageError" );
+				expect( new models.Cli().parse( [ "serve", "--port", "65535" ] ).options.port ).toBe( 65535 );
+			} );
 		} );
 
 		describe( "Cli.run", () => {
@@ -225,6 +230,14 @@ class extends="testbox.system.BaseSpec" {
 				cli.$( method = "missingDependencies", throwException = true, throwType = "java.lang.IllegalStateException", throwMessage = "something broke" );
 				expect( cli.run( [ "build", "--source", root ] ) ).toBe( 2 );
 				expect( output( cli ) ).toBe( [ "Error: something broke" ] );
+			} );
+
+			it( "run: an escaped ssg exception prints one 'Error: <message>' line and returns 2", () => {
+				var root = copyFixture( "build-basic", "unexpected-ssg" );
+				var cli  = newCli();
+				cli.$( method = "missingDependencies", throwException = true, throwType = "ssg.RenderError", throwMessage = "render went wrong" );
+				expect( cli.run( [ "build", "--source", root ] ) ).toBe( 2 );
+				expect( output( cli ) ).toBe( [ "Error: render went wrong" ] );
 			} );
 
 			it( "missingDependencies: reports nothing when every required function exists", () => {
