@@ -1,10 +1,5 @@
 class {
 
-	function init( string binary = "boxlang-miniserver" ){
-		variables.binary = binary;
-		return this;
-	}
-
 	function snapshot( required struct config ){
 		var files = {};
 		walk( createObject( "java", "java.io.File" ).init( config.siteRoot ), "", config.outputPath, files );
@@ -24,12 +19,6 @@ class {
 	}
 
 	function serve( required string siteRoot, required struct options ){
-		var executable = findExecutable( variables.binary );
-		if ( !len( executable ) ) {
-			out( "#variables.binary# was not found on the PATH; install BoxLang's MiniServer to use serve" );
-			return 2;
-		}
-
 		try {
 			var config = new Config().load( siteRoot );
 		} catch ( any e ) {
@@ -43,35 +32,18 @@ class {
 		build( siteRoot, options, "Built" );
 		directoryCreate( config.outputPath, true, true );
 
-		var builder = createObject( "java", "java.lang.ProcessBuilder" ).init( [
-			executable,
-			"--webroot",
-			config.outputPath,
-			"--host",
-			"127.0.0.1",
-			"--port",
-			toString( options.port )
-		] );
-		builder.redirectErrorStream( true );
-		builder.redirectOutput( createObject( "java", "java.lang.ProcessBuilder$Redirect" ).DISCARD );
-		var child = builder.start();
-		var stop  = () => {
-			child.descendants().forEach( ( descendant ) => descendant.destroy() );
-			child.destroy();
-		};
-		var hook    = createObject( "java", "java.lang.Thread" ).init( stop );
-		var runtime = createObject( "java", "java.lang.Runtime" ).getRuntime();
-		runtime.addShutdownHook( hook );
+		try {
+			var httpServer = start( config.outputPath, options.port );
+		} catch ( java.net.BindException e ) {
+			out( "Port #options.port# is already in use; choose another with --port" );
+			return 2;
+		}
 
 		try {
 			out( "Serving #config.outputPath# at http://localhost:#options.port#/ (Ctrl-C to stop)" );
 			var before = snapshot( config );
 			while ( true ) {
 				sleep( 1000 );
-				if ( !child.isAlive() ) {
-					out( "#variables.binary# exited with code #child.exitValue()# (is port #options.port# already in use?)" );
-					return 2;
-				}
 				var after = snapshot( config );
 				if ( changed( before, after ) ) {
 					build( siteRoot, options, "Rebuilt" );
@@ -79,13 +51,108 @@ class {
 				}
 			}
 		} finally {
-			stop();
-			try {
-				runtime.removeShutdownHook( hook );
-			} catch ( any e ) {
-				// the JVM is already shutting down and running the hook
-			}
+			httpServer.stop( 0 );
 		}
+	}
+
+	function start( required string outputPath, required numeric port ){
+		var root       = createObject( "java", "java.io.File" ).init( outputPath ).getCanonicalFile();
+		var address    = createObject( "java", "java.net.InetSocketAddress" ).init( "127.0.0.1", javacast( "int", port ) );
+		var httpServer = createObject( "java", "com.sun.net.httpserver.HttpServer" ).create( address, 0 );
+		httpServer.createContext( "/", ( exchange ) => handle( exchange, root ) );
+		httpServer.start();
+		return httpServer;
+	}
+
+	private function handle( required any exchange, required any root ){
+		try {
+			var method = exchange.getRequestMethod();
+			if ( method != "GET" && method != "HEAD" ) {
+				respond( exchange, 405, "text/plain; charset=utf-8", "405 Method Not Allowed".getBytes( "UTF-8" ) );
+				return;
+			}
+
+			var requested = exchange.getRequestURI().getPath();
+			var target    = createObject( "java", "java.io.File" ).init( root, requested ).getCanonicalFile();
+			if ( !isInside( target, root ) ) {
+				respondNotFound( exchange, root );
+				return;
+			}
+			if ( target.isDirectory() ) {
+				if ( !requested.endsWith( "/" ) ) {
+					var query = exchange.getRequestURI().getRawQuery();
+					exchange.getResponseHeaders().set( "Location", requested & "/" & ( isNull( query ) ? "" : "?" & query ) );
+					respond( exchange, 301, "text/plain; charset=utf-8", javacast( "byte[]", [] ) );
+					return;
+				}
+				target = createObject( "java", "java.io.File" ).init( target, "index.html" );
+			}
+			if ( !target.isFile() ) {
+				respondNotFound( exchange, root );
+				return;
+			}
+			respond( exchange, 200, contentType( target.getName() ), fileReadBinary( target.getPath() ) );
+		} catch ( any e ) {
+			out( "#exchange.getRequestURI().getPath()#: #e.message#" );
+			respond( exchange, 500, "text/plain; charset=utf-8", "500 Internal Server Error".getBytes( "UTF-8" ) );
+		} finally {
+			exchange.close();
+		}
+	}
+
+	private function isInside( required any target, required any root ){
+		return target.getPath() == root.getPath() || target.getPath().startsWith( root.getPath() & root.separator );
+	}
+
+	private function respondNotFound( required any exchange, required any root ){
+		var page = createObject( "java", "java.io.File" ).init( root, "404.html" );
+		if ( page.isFile() ) {
+			respond( exchange, 404, "text/html; charset=utf-8", fileReadBinary( page.getPath() ) );
+			return;
+		}
+		respond( exchange, 404, "text/plain; charset=utf-8", "404 Not Found".getBytes( "UTF-8" ) );
+	}
+
+	private function respond( required any exchange, required numeric status, required string type, required any body ){
+		var headOnly = exchange.getRequestMethod() == "HEAD";
+		exchange.getResponseHeaders().set( "Content-Type", type );
+		exchange.getResponseHeaders().set( "Cache-Control", "no-store" );
+		// a length of 0 would mean "unknown, chunked" to the JDK server; -1 means no body
+		exchange.sendResponseHeaders( javacast( "int", status ), javacast( "long", headOnly || !arrayLen( body ) ? -1 : arrayLen( body ) ) );
+		if ( !headOnly && arrayLen( body ) ) {
+			exchange.getResponseBody().write( body );
+		}
+	}
+
+	private function contentType( required string fileName ){
+		var types = {
+			"html" : "text/html; charset=utf-8",
+			"htm" : "text/html; charset=utf-8",
+			"css" : "text/css; charset=utf-8",
+			"js" : "text/javascript; charset=utf-8",
+			"mjs" : "text/javascript; charset=utf-8",
+			"json" : "application/json; charset=utf-8",
+			"xml" : "application/xml; charset=utf-8",
+			"txt" : "text/plain; charset=utf-8",
+			"svg" : "image/svg+xml",
+			"png" : "image/png",
+			"jpg" : "image/jpeg",
+			"jpeg" : "image/jpeg",
+			"gif" : "image/gif",
+			"webp" : "image/webp",
+			"avif" : "image/avif",
+			"ico" : "image/x-icon",
+			"woff" : "font/woff",
+			"woff2" : "font/woff2",
+			"ttf" : "font/ttf",
+			"pdf" : "application/pdf",
+			"webmanifest" : "application/manifest+json",
+			"mp4" : "video/mp4",
+			"webm" : "video/webm",
+			"mp3" : "audio/mpeg",
+			"wasm" : "application/wasm"
+		};
+		return types[ listLast( fileName, "." ).lCase() ] ?: "application/octet-stream";
 	}
 
 	private function build( required string siteRoot, required struct options, required string verb ){
@@ -122,30 +189,6 @@ class {
 				files[ relative ] = entry.lastModified();
 			}
 		}
-	}
-
-	private function findExecutable( required string name ){
-		var file = createObject( "java", "java.io.File" );
-		if ( name.contains( "/" ) || name.contains( "\" ) ) {
-			var candidate = file.init( name );
-			return candidate.isFile() && candidate.canExecute() ? candidate.getAbsolutePath() : "";
-		}
-
-		var system     = createObject( "java", "java.lang.System" );
-		var searchPath = system.getenv( "PATH" ) ?: "";
-		var extensions = [ "" ];
-		if ( system.getProperty( "os.name" ).lCase().startsWith( "windows" ) ) {
-			extensions.append( listToArray( system.getenv( "PATHEXT" ) ?: ".EXE;.BAT;.CMD", ";" ), true );
-		}
-		for ( var dir in listToArray( searchPath, file.pathSeparator ) ) {
-			for ( var extension in extensions ) {
-				var candidate = createObject( "java", "java.io.File" ).init( dir, name & extension );
-				if ( candidate.isFile() && candidate.canExecute() ) {
-					return candidate.getAbsolutePath();
-				}
-			}
-		}
-		return "";
 	}
 
 	private function printProblems( required array problems ){
