@@ -37,4 +37,4 @@
 - Bootstrap JS, jQuery and Popper removed from the starter layout.
 - `prc.inFile` and `prc.outFile` are now paths relative to the site root and the output folder (they were absolute paths), and `prc.date` is always a date object.
 - A `passthru` entry that is empty, `.`, an absolute path or contains `..` now fails the build; entries must be paths inside the site root.
-- `serve` binds the server to `127.0.0.1`, so the site is only reachable from your own machine.
+- `serve` uses a web server built into the module and no longer needs `boxlang-miniserver`. It listens on `127.0.0.1` only, so the site is reachable from your own machine alone, and it answers a missing page with the site's `404.html`.

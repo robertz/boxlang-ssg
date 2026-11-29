@@ -51,7 +51,7 @@ Run commands as `boxlang module:ssg <command> [options]` from the site root, or 
 |---|---|
 | `init [dir]` | Copies the starter site into `dir` (default: the current directory). Refuses, with exit code 1, if `dir/ssg-config.json` already exists. Any other file already in `dir` is kept: `init` prints `Skipped <file> (already exists)` and copies the rest. |
 | `build` | Deletes `outputDir` and builds the whole site into it. |
-| `serve` | Builds, serves `outputDir` with `boxlang-miniserver`, checks the site for changes every second and rebuilds. |
+| `serve` | Builds, serves `outputDir` with a built-in web server, checks the site for changes every second and rebuilds. |
 | `list` | Prints the documents that would be built, relative to the site root. |
 | `clean` | Deletes `outputDir`. |
 | `help` | Prints usage. Running with no command prints usage too, but exits 1. |
@@ -69,13 +69,13 @@ Exit codes:
 |---|---|
 | 0 | Success. |
 | 1 | Usage error: unknown command or option, a flag without its value, an invalid `--port`, a source directory that does not exist, or `init` into a folder that already has `ssg-config.json`. |
-| 2 | Build failure: invalid configuration, a document that fails to parse or render, a required module or `boxlang-miniserver` that is missing. Every failure is printed as `<file>: <message>`, with the file relative to the site root. |
+| 2 | Build failure: invalid configuration, a document that fails to parse or render, a required module that is missing, or a `serve` port that is already in use. Every failure is printed as `<file>: <message>`, with the file relative to the site root. |
 
 Problems found before rendering (configuration, front matter, pagination, two documents writing the same file, a missing `passthru` entry) stop the build before anything is written or deleted. A page that fails to render is not written; the other pages are, and the build still exits 2.
 
 Notes:
 
-- `serve` needs `boxlang-miniserver` on the PATH; it ships with the standard BoxLang installers. If the server exits early (for example because the port is in use), `serve` says so and exits 2.
+- `serve` uses a small web server built into the module, so it needs nothing beyond BoxLang. It listens on `127.0.0.1` only, answers a missing page with the site's `404.html` when there is one, and tells browsers not to cache. If the port is already in use, `serve` says so and exits 2. It is a preview server, not something to put on the internet.
 - `serve` serves the `outputDir` it read at start. After changing `outputDir` in `ssg-config.json`, stop and restart `serve`.
 - The `boxlang` launcher in BoxLang 1.19 splits arguments that contain spaces, so `--source "my site"` does not work through it. `cd` into the site and run the command there instead.
 

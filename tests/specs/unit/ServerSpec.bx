@@ -21,6 +21,33 @@ class extends="testbox.system.BaseSpec" {
 		return target;
 	}
 
+	private function builtSite( required string name ){
+		var site   = copyFixture( "build-basic", name );
+		var result = new models.Builder().build( site, { source : site, verbose : false, drafts : false, port : 8080 } );
+		expect( result.errors ).toBeEmpty();
+		return site;
+	}
+
+	private function freePort(){
+		var socket = createObject( "java", "java.net.ServerSocket" ).init( 0 );
+		var port   = socket.getLocalPort();
+		socket.close();
+		return port;
+	}
+
+	private function fetch( required numeric port, required string path ){
+		var connection = createObject( "java", "java.net.URI" ).create( "http://127.0.0.1:#port##path#" ).toURL().openConnection();
+		connection.setInstanceFollowRedirects( false );
+		var status = connection.getResponseCode();
+		var stream = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
+		return {
+			status      : status,
+			contentType : connection.getContentType() ?: "",
+			location    : connection.getHeaderField( "Location" ) ?: "",
+			body        : isNull( stream ) ? "" : toString( stream.readAllBytes(), "UTF-8" )
+		};
+	}
+
 	function run(){
 		describe( "Server", () => {
 			it( "snapshot ignores the output directory and dot-directories", () => {
@@ -54,38 +81,104 @@ class extends="testbox.system.BaseSpec" {
 				expect( ssgServer.changed( before, { "a.md" : 1, "b.md" : 5 } ) ).toBeTrue();
 			} );
 
-			it( "serve returns 2 with a message when the miniserver binary is not found", () => {
-				var root      = copyFixture( "build-basic", "no-binary" );
-				var ssgServer = prepareMock( new models.Server( "ssg-no-such-miniserver" ) );
-				ssgServer.$( "out" );
-				expect( ssgServer.serve( root, { source : root, verbose : false, drafts : false, port : 8099 } ) ).toBe( 2 );
-				var lines = ssgServer.$callLog().out.map( ( call ) => call[ 1 ] );
-				expect( lines.len() ).toBe( 1 );
-				expect( lines[ 1 ] ).toInclude( "ssg-no-such-miniserver" );
-				expect( directoryExists( root & "/_site" ) ).toBeFalse();
+			it( "start serves files, folder indexes and content types from the output directory", () => {
+				var site = builtSite( "files" );
+				var port = freePort();
+				var httpServer = new models.Server().start( site & "/_site", port );
+				try {
+					var home = fetch( port, "/" );
+					expect( home.status ).toBe( 200 );
+					expect( home.contentType ).toInclude( "text/html" );
+					expect( home.body ).toBe( fileRead( site & "/_site/index.html" ) );
+
+					var about = fetch( port, "/about/" );
+					expect( about.status ).toBe( 200 );
+					expect( about.body ).toBe( fileRead( site & "/_site/about/index.html" ) );
+
+					var css = fetch( port, "/assets/site.css?v=2" );
+					expect( css.status ).toBe( 200 );
+					expect( css.contentType ).toInclude( "text/css" );
+					expect( css.body ).toBe( fileRead( site & "/_site/assets/site.css" ) );
+				} finally {
+					httpServer.stop( 0 );
+				}
 			} );
 
-			it( "serve returns 2 naming the port when the miniserver exits early", () => {
-				var root      = copyFixture( "build-basic", "early-exit" );
-				var ssgServer = prepareMock( new models.Server( "/usr/bin/false" ) );
-				ssgServer.$( "out" );
-				expect( ssgServer.serve( root, { source : root, verbose : false, drafts : false, port : 8097 } ) ).toBe( 2 );
-				var lines = ssgServer.$callLog().out.map( ( call ) => call[ 1 ] );
-				expect( lines.last() ).toBe( "/usr/bin/false exited with code 1 (is port 8097 already in use?)" );
-				expect( fileExists( root & "/_site/index.html" ) ).toBeTrue();
+			it( "start redirects a folder URL without a trailing slash", () => {
+				var site = builtSite( "redirect" );
+				var port = freePort();
+				var httpServer = new models.Server().start( site & "/_site", port );
+				try {
+					var response = fetch( port, "/about" );
+					expect( response.status ).toBe( 301 );
+					expect( response.location ).toBe( "/about/" );
+				} finally {
+					httpServer.stop( 0 );
+				}
 			} );
 
-			it( "serve starts the miniserver bound to 127.0.0.1", () => {
-				var root    = copyFixture( "build-basic", "host" );
-				var argsLog = variables.tmpRoot & "/host-args.txt";
-				var fake    = variables.tmpRoot & "/fake-miniserver";
-				fileWrite( fake, "##!/bin/sh" & char( 10 ) & "echo ""$@"" > """ & argsLog & """" & char( 10 ) & "exit 1" & char( 10 ) );
-				createObject( "java", "java.io.File" ).init( fake ).setExecutable( true );
-				var ssgServer = prepareMock( new models.Server( fake ) );
-				ssgServer.$( "out" );
-				expect( ssgServer.serve( root, { source : root, verbose : false, drafts : false, port : 8096 } ) ).toBe( 2 );
-				expect( fileRead( argsLog ) ).toInclude( "--host 127.0.0.1" );
-				expect( fileRead( argsLog ) ).toInclude( "--port 8096" );
+			it( "start answers a missing page with the site's 404.html and status 404", () => {
+				var site = builtSite( "missing" );
+				var port = freePort();
+				var httpServer = new models.Server().start( site & "/_site", port );
+				try {
+					var response = fetch( port, "/no/such/page/" );
+					expect( response.status ).toBe( 404 );
+					expect( response.contentType ).toInclude( "text/html" );
+					expect( response.body ).toBe( fileRead( site & "/_site/404.html" ) );
+
+					fileDelete( site & "/_site/404.html" );
+					var plain = fetch( port, "/no/such/page/" );
+					expect( plain.status ).toBe( 404 );
+					expect( plain.body ).toInclude( "Not Found" );
+				} finally {
+					httpServer.stop( 0 );
+				}
+			} );
+
+			it( "start never serves a file outside the output directory", () => {
+				var site = builtSite( "escape" );
+				fileWrite( site & "/secret.txt", "do not serve" );
+				var port = freePort();
+				var httpServer = new models.Server().start( site & "/_site", port );
+				try {
+					for ( var path in [ "/%2e%2e/secret.txt", "/assets/%2e%2e/%2e%2e/secret.txt", "/..%2fsecret.txt" ] ) {
+						var response = fetch( port, path );
+						expect( response.status ).toBe( 404, path );
+						expect( response.body ).notToInclude( "do not serve" );
+					}
+				} finally {
+					httpServer.stop( 0 );
+				}
+			} );
+
+			it( "start listens on 127.0.0.1 only", () => {
+				var site = builtSite( "bind" );
+				var port = freePort();
+				var httpServer = new models.Server().start( site & "/_site", port );
+				try {
+					expect( httpServer.getAddress().getAddress().isLoopbackAddress() ).toBeTrue();
+					expect( httpServer.getAddress().getPort() ).toBe( port );
+				} finally {
+					httpServer.stop( 0 );
+				}
+			} );
+
+			it( "serve returns 2 naming the port when it is already in use", () => {
+				var root     = copyFixture( "build-basic", "port-in-use" );
+				var loopback = createObject( "java", "java.net.InetAddress" ).getByName( "127.0.0.1" );
+				var occupied = createObject( "java", "java.net.ServerSocket" ).init( 0, 1, loopback );
+				try {
+					var port      = occupied.getLocalPort();
+					var ssgServer = prepareMock( new models.Server() );
+					ssgServer.$( "out" );
+					expect( ssgServer.serve( root, { source : root, verbose : false, drafts : false, port : port } ) ).toBe( 2 );
+					var lines = ssgServer.$callLog().out.map( ( call ) => call[ 1 ] );
+					expect( lines.last() ).toBe( "Port #port# is already in use; choose another with --port" );
+					expect( fileExists( root & "/_site/index.html" ) ).toBeTrue();
+				} finally {
+					occupied.close();
+				}
 			} );
 		} );
 	}
