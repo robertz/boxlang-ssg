@@ -1,0 +1,5 @@
+<!---
+site:
+  name: X
+--->
+<bx:output>#renderedHtml#</bx:output>

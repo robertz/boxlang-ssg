@@ -1,0 +1,248 @@
+class {
+
+	function load( required struct config, required struct options ){
+		var buildTime = now();
+		var errors    = [];
+		var warnings  = [];
+		var root      = config.siteRoot;
+		var includes  = loadIncludes( root, errors, warnings );
+		var global    = loadGlobalData( root, errors );
+		var templates = [];
+
+		for ( var inFile in new Discovery().find( config ) ) {
+			var prc = buildPrc( root, inFile, includes, errors, warnings );
+			if ( !prc.isEmpty() && isIncluded( prc, options, buildTime ) ) {
+				templates.append( prc );
+			}
+		}
+
+		return {
+			templates   : templates,
+			collections : buildCollections( templates, global ),
+			errors      : errors,
+			warnings    : warnings
+		};
+	}
+
+	function buildCollections( required array templates, required struct globalData ){
+		var collections = { "all" : [], "tags" : [], "byTag" : {}, "global" : globalData };
+		var members     = templates.filter( ( prc ) => !isExcluded( prc ) );
+
+		for ( var prc in members ) {
+			collections.all.append( prc );
+			var typeKey = lCase( trim( prc.type ?: "" ) );
+			if ( typeKey.len() ) {
+				if ( !collections.keyExists( typeKey ) ) {
+					collections[ typeKey ] = [];
+				}
+				collections[ typeKey ].append( prc );
+			}
+		}
+
+		if ( collections.keyExists( "post" ) ) {
+			collections.post = newestFirst( collections.post );
+		}
+
+		for ( var prc in newestFirst( members ) ) {
+			for ( var tag in tagList( prc ) ) {
+				if ( !collections.tags.findNoCase( tag ) ) {
+					collections.tags.append( tag );
+				}
+				var tagKey = slugify( tag );
+				if ( !collections.byTag.keyExists( tagKey ) ) {
+					collections.byTag[ tagKey ] = [];
+				}
+				collections.byTag[ tagKey ].append( prc );
+			}
+		}
+		collections.tags = collections.tags.sort( "textnocase" );
+
+		return collections;
+	}
+
+	private function buildPrc(
+		required string root,
+		required string inFile,
+		required struct includes,
+		required array errors,
+		required array warnings
+	){
+		var absolute = root & "/" & inFile;
+		var parsed   = parseFile( absolute, inFile, errors, warnings );
+		if ( isNull( parsed ) ) {
+			return {};
+		}
+		var data     = parsed.data;
+		var modified = getFileInfo( absolute ).lastModified;
+		var defaults = {
+			"build_start"            : "",
+			"fileSlug"               : getFileFromPath( inFile ).listFirst( "." ),
+			"inFile"                 : inFile,
+			"outFile"                : "",
+			"title"                  : "",
+			"description"            : "",
+			"published"              : true,
+			"date"                   : "",
+			"lastModified"           : dateTimeFormat( modified, "iso" ),
+			"content"                : "",
+			"type"                   : "page",
+			"layout"                 : "main",
+			"view"                   : "",
+			"permalink"              : "",
+			"fileExt"                : "html",
+			"excludeFromCollections" : false
+		};
+		var prc = duplicate( defaults );
+		prc.append( data );
+		defaults.each( ( key, value ) => {
+			if ( !prc.keyExists( key ) ) {
+				prc[ key ] = value;
+			}
+		} );
+
+		prc.content            = inFile.lCase().endsWith( ".bxm" ) ? parsed.body : markdown( parsed.body );
+		prc.date               = resolveDate( data, modified, inFile, warnings );
+		prc._explicitPermalink = data.keyExists( "permalink" ) && isSimpleValue( data.permalink ) && len( trim( data.permalink ) );
+
+		if ( includes.layouts.keyExists( prc.layout ) ) {
+			prc.append( duplicate( includes.layouts[ prc.layout ] ), false );
+		}
+		var viewKey = len( prc.view ) ? prc.view : prc.type;
+		if ( includes.views.keyExists( viewKey ) ) {
+			prc.append( duplicate( includes.views[ viewKey ] ), false );
+		}
+		if ( !len( prc.view ) ) {
+			prc.view = prc.type;
+		}
+
+		var meta = {};
+		for ( var key in [ "permalink", "fileExt", "slug" ] ) {
+			if ( data.keyExists( key ) && isSimpleValue( data[ key ] ) ) {
+				meta[ key ] = data[ key ];
+			}
+		}
+		prc.append( new Permalinks().resolve( inFile, meta ) );
+
+		return prc;
+	}
+
+	private function parseFile(
+		required string absolute,
+		required string relative,
+		required array errors,
+		required array warnings
+	){
+		try {
+			var parsed = new FrontMatter().parse( absolute );
+		} catch ( any e ) {
+			if ( e.type != "ssg.FrontMatterError" ) {
+				rethrow;
+			}
+			errors.append( { file : relative, message : e.message } );
+			return;
+		}
+		if ( len( parsed.warning ) ) {
+			warnings.append( { file : relative, message : parsed.warning } );
+		}
+		return parsed;
+	}
+
+	private function resolveDate(
+		required struct data,
+		required any modified,
+		required string inFile,
+		required array warnings
+	){
+		for ( var key in [ "date", "publishDate" ] ) {
+			if ( !data.keyExists( key ) ) {
+				continue;
+			}
+			var value = data[ key ];
+			if ( isSimpleValue( value ) && isDate( value ) ) {
+				return parseDateTime( value );
+			}
+			warnings.append( { file : inFile, message : "#key# is not a valid date; ignored" } );
+		}
+		return parseDateTime( modified );
+	}
+
+	private function isIncluded( required struct prc, required struct options, required any buildTime ){
+		if ( options.drafts ?: false ) {
+			return true;
+		}
+		if ( !( isBoolean( prc.published ) && prc.published ) ) {
+			return false;
+		}
+		return !( prc.type == "post" && dateCompare( prc.date, buildTime ) > 0 );
+	}
+
+	private function isExcluded( required struct prc ){
+		return prc.keyExists( "pagination" ) || ( isBoolean( prc.excludeFromCollections ) && prc.excludeFromCollections );
+	}
+
+	private function newestFirst( required array prcs ){
+		return duplicate( prcs, false ).sort( ( a, b ) => dateCompare( b.date, a.date ) );
+	}
+
+	private function tagList( required struct prc ){
+		if ( !prc.keyExists( "tags" ) ) {
+			return [];
+		}
+		var tags = isArray( prc.tags ) ? prc.tags : [ prc.tags ];
+		return tags.filter( ( tag ) => !isNull( tag ) && isSimpleValue( tag ) && len( trim( tag ) ) );
+	}
+
+	private function loadIncludes( required string root, required array errors, required array warnings ){
+		var includes    = { "layouts" : {}, "views" : {} };
+		var includesDir = root & "/_includes";
+		var layoutsDir  = includesDir & "/layouts";
+
+		if ( directoryExists( layoutsDir ) ) {
+			for ( var path in directoryList( layoutsDir, false, "name", "*.bxm" ) ) {
+				var parsed = parseFile( layoutsDir & "/" & path, "_includes/layouts/" & path, errors, warnings );
+				if ( !isNull( parsed ) ) {
+					includes.layouts[ path.listFirst( "." ) ] = parsed.data;
+				}
+			}
+		}
+		if ( directoryExists( includesDir ) ) {
+			for ( var path in directoryList( includesDir, false, "name", "*.bxm" ) ) {
+				if ( path == "applicationHelper.bxm" ) {
+					continue;
+				}
+				var parsed = parseFile( includesDir & "/" & path, "_includes/" & path, errors, warnings );
+				if ( !isNull( parsed ) ) {
+					includes.views[ path.listFirst( "." ) ] = parsed.data;
+				}
+			}
+		}
+		return includes;
+	}
+
+	private function loadGlobalData( required string root, required array errors ){
+		var global  = {};
+		var dataDir = root & "/_data";
+		if ( !directoryExists( dataDir ) ) {
+			return global;
+		}
+		for ( var absolute in directoryList( dataDir, true, "path", "*.json" ) ) {
+			var relative = absolute.replace( "\", "/", "all" ).mid( len( dataDir ) + 2, len( absolute ) );
+			var parts    = relative.listToArray( "/" );
+			var stem     = parts.last().listFirst( "." );
+			var target   = global;
+			for ( var i = 1; i < parts.len(); i++ ) {
+				if ( !target.keyExists( parts[ i ] ) ) {
+					target[ parts[ i ] ] = {};
+				}
+				target = target[ parts[ i ] ];
+			}
+			try {
+				target[ stem ] = jsonDeserialize( fileRead( absolute, "utf-8" ) );
+			} catch ( any e ) {
+				errors.append( { file : "_data/" & relative, message : "Invalid JSON: " & e.message } );
+			}
+		}
+		return global;
+	}
+
+}

@@ -1,0 +1,148 @@
+class extends="testbox.system.BaseSpec" {
+
+	function beforeAll(){
+		variables.root = expandPath( "/tests/tmp/site-collections" );
+		if ( directoryExists( root ) ) {
+			directoryDelete( root, true );
+		}
+		directoryCreate( root, true );
+		directoryCopy( expandPath( "/tests/fixtures/site-collections" ), root, true );
+		createObject( "java", "java.io.File" ).init( root & "/nodate.md" ).setLastModified( parseDateTime( "2022-01-01" ).getTime() );
+
+		variables.errorRoot = expandPath( "/tests/tmp/site-errors" );
+		if ( directoryExists( errorRoot ) ) {
+			directoryDelete( errorRoot, true );
+		}
+		directoryCreate( errorRoot, true );
+		fileWrite( errorRoot & "/broken.md", "---" & char( 10 ) & "title: Broken" & char( 10 ) & "no closing marker" & char( 10 ) );
+		fileWrite( errorRoot & "/good.md", "---" & char( 10 ) & "title: Good" & char( 10 ) & "---" & char( 10 ) & "Good body" & char( 10 ) );
+		fileWrite( errorRoot & "/prose.bxm", "<!--- just a prose comment --->" & char( 10 ) & "<p>hi</p>" & char( 10 ) );
+	}
+
+	function afterAll(){
+		for ( var dir in [ root, errorRoot ] ) {
+			if ( directoryExists( dir ) ) {
+				directoryDelete( dir, true );
+			}
+		}
+	}
+
+	private function loadSite( required string siteRoot, boolean drafts = false ){
+		var cfg = new models.Config().load( siteRoot );
+		return new models.Site().load( cfg, { source: "", verbose: false, drafts: drafts, port: 8080 } );
+	}
+
+	private function byFile( required struct site, required string inFile ){
+		var found = site.templates.filter( ( prc ) => prc.inFile == inFile );
+		return found.len() ? found[ 1 ] : {};
+	}
+
+	private function files( required array prcs ){
+		return prcs.map( ( prc ) => prc.inFile );
+	}
+
+	function run(){
+		describe( "Site.load", () => {
+			it( "sorts posts newest first using date, then publishDate, then file modified time", () => {
+				var site = loadSite( root );
+				expect( site.errors ).toBeEmpty();
+				expect( files( site.collections.post ) ).toBe( [ "new.md", "nodate.md", "old.md" ] );
+				site.templates.each( ( prc ) => expect( isDate( prc.date ) ).toBeTrue( prc.inFile ) );
+				expect( dateFormat( byFile( site, "new.md" ).date, "yyyy-mm-dd" ) ).toBe( "2024-06-01" );
+				expect( dateFormat( byFile( site, "nodate.md" ).date, "yyyy-mm-dd" ) ).toBe( "2022-01-01" );
+			} );
+
+			it( "omits published:false and future-dated posts from templates and collections", () => {
+				var site = loadSite( root );
+				var inFiles = files( site.templates );
+				expect( inFiles ).notToInclude( "draft.md" );
+				expect( inFiles ).notToInclude( "future.md" );
+				expect( files( site.collections.all ) ).notToInclude( "draft.md" );
+				expect( files( site.collections.all ) ).notToInclude( "future.md" );
+				expect( files( site.collections.post ) ).notToInclude( "future.md" );
+			} );
+
+			it( "includes them when options.drafts is true", () => {
+				var site = loadSite( root, true );
+				expect( files( site.templates ) ).toInclude( "draft.md" );
+				expect( files( site.templates ) ).toInclude( "future.md" );
+				expect( files( site.collections.post ) ).toBe( [ "future.md", "new.md", "nodate.md", "draft.md", "old.md" ] );
+			} );
+
+			it( "never skips a non-post by date", () => {
+				var site = loadSite( root );
+				expect( files( site.templates ) ).toInclude( "future-page.md" );
+				expect( files( site.collections.page ) ).toInclude( "future-page.md" );
+			} );
+
+			it( "builds tags and byTag from every non-excluded document with tags", () => {
+				var site = loadSite( root );
+				expect( site.collections.tags ).toBe( [ "a", "b", "Two Words" ] );
+				expect( site.collections.byTag.keyArray().sort( "text" ) ).toBe( [ "a", "b", "two-words" ] );
+				expect( files( site.collections.byTag.a ) ).toBe( [ "new.md", "old.md" ] );
+				expect( files( site.collections.byTag.b ) ).toBe( [ "page.md" ] );
+				expect( site.collections.byTag ).notToHaveKey( "c" );
+				expect( site.collections.tags ).notToInclude( "c" );
+				expect( files( site.collections.all ) ).notToInclude( "hidden.md" );
+				expect( files( site.templates ) ).toInclude( "hidden.md" );
+			} );
+
+			it( "keys type collections in lower case", () => {
+				var site = loadSite( root );
+				var keys = site.collections.keyArray().map( ( k ) => k );
+				expect( keys.filter( ( k ) => compare( k, lCase( k ) ) != 0 && k != "byTag" ) ).toBeEmpty();
+				expect( files( site.collections.post ) ).toInclude( "new.md" );
+				expect( byFile( site, "new.md" ).type ).toBe( "Post" );
+			} );
+
+			it( "merges layout and view front matter without overwriting page values", () => {
+				var site = loadSite( root );
+				var newer = byFile( site, "new.md" );
+				expect( newer.site.name ).toBe( "X" );
+				expect( newer.author ).toBe( "Default" );
+				expect( newer.view ).toBe( "Post" );
+				expect( byFile( site, "old.md" ).author ).toBe( "Rob" );
+				expect( byFile( site, "page.md" ) ).notToHaveKey( "author" );
+				expect( byFile( site, "page.md" ).site.name ).toBe( "X" );
+			} );
+
+			it( "loads _data json nested by folder into collections.global", () => {
+				var site = loadSite( root );
+				expect( site.collections.global.nested.info.answer ).toBe( 42 );
+			} );
+
+			it( "assembles prc with site-relative paths, permalinks and converted content", () => {
+				var site = loadSite( root );
+				var page = byFile( site, "page.md" );
+				expect( page.outFile ).toBe( "page/index.html" );
+				expect( page.permalink ).toBe( "/page/" );
+				expect( page.fileExt ).toBe( "html" );
+				expect( page.fileSlug ).toBe( "page" );
+				expect( page.type ).toBe( "page" );
+				expect( page.layout ).toBe( "main" );
+				expect( page.view ).toBe( "page" );
+				expect( page.excludeFromCollections ).toBeFalse();
+				expect( page.published ).toBeTrue();
+				expect( byFile( site, "new.md" ).content ).toInclude( "<h2" );
+			} );
+
+			it( "records a front matter failure in errors and continues with other files", () => {
+				var site = loadSite( errorRoot );
+				expect( site.errors.len() ).toBe( 1 );
+				expect( site.errors[ 1 ].file ).toBe( "broken.md" );
+				expect( site.errors[ 1 ].message ).toInclude( "closing" );
+				expect( files( site.templates ) ).toInclude( "good.md" );
+				expect( files( site.templates ) ).notToInclude( "broken.md" );
+			} );
+
+			it( "passes front matter warnings through to warnings with the file name", () => {
+				var site = loadSite( errorRoot );
+				expect( site.warnings.len() ).toBe( 1 );
+				expect( site.warnings[ 1 ].file ).toBe( "prose.bxm" );
+				expect( site.warnings[ 1 ].message ).toInclude( "not YAML front matter" );
+				expect( byFile( site, "prose.bxm" ).content ).toInclude( "just a prose comment" );
+			} );
+		} );
+	}
+
+}
