@@ -40,6 +40,9 @@ class extends="testbox.system.BaseSpec" {
 		fileWrite( errorRoot & "/ok.bxm", "<p>ok</p>" & nl );
 		fileWrite( errorRoot & "/_includes/badview.bxm", "<div>" & nl & "<bx:output>##noSuchViewFunction()##</bx:output>" & nl & "</div>" & nl );
 		fileWrite( errorRoot & "/_includes/layouts/badlayout.bxm", "<html>" & nl & "<body>" & nl & nl & "<bx:output>##noSuchLayoutFunction()##</bx:output>" & nl );
+		fileWrite( errorRoot & "/_includes/layouts/rethrow.bxm", "<html>" & nl & "<bx:script>throw( prc.prepared );</bx:script>" & nl );
+		fileWrite( errorRoot & "/_includes/rethrow.bxm", "<div>" & nl & "<bx:script>throw( prc.prepared );</bx:script>" & nl );
+		fileWrite( errorRoot & "/linetext.bxm", "<p>a</p>" & nl & "<bx:script>throw( message = ""bad value at Line: 5 of the csv"" );</bx:script>" & nl );
 	}
 
 	function afterAll(){
@@ -108,6 +111,23 @@ class extends="testbox.system.BaseSpec" {
 				expect( caught.detail ).toBe( "syntax.bxm" );
 				expect( caught.message ).toInclude( "Line: 3" );
 				expect( caught.message ).notToInclude( "(line" );
+			} );
+
+			it( "names the layout or view being included when the stack has no site frame", () => {
+				var prepared = createObject( "java", "java.lang.IllegalStateException" ).init( "prepared elsewhere" );
+				var caught   = renderError( { inFile : "x.md", content : "<p>md</p>", layout : "rethrow", prepared : prepared } );
+				expect( caught.detail ).toBe( "_includes/layouts/rethrow.bxm" );
+				expect( caught.message ).toInclude( "prepared elsewhere" );
+				expect( caught.message ).notToInclude( "(line" );
+				caught = renderError( { inFile : "ok.bxm", view : "rethrow", layout : "", prepared : prepared } );
+				expect( caught.detail ).toBe( "_includes/rethrow.bxm" );
+				expect( caught.message ).notToInclude( "(line" );
+			} );
+
+			it( "adds the line suffix to a runtime message that happens to contain Line: N", () => {
+				var caught = renderError( { inFile : "linetext.bxm" } );
+				expect( caught.detail ).toBe( "linetext.bxm" );
+				expect( caught.message ).toBe( "bad value at Line: 5 of the csv (line 2)" );
 			} );
 
 			it( "falls back to the given file with no line when no site frame is in the stack", () => {

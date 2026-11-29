@@ -50,6 +50,7 @@ class {
 		var hasView      = useIncludes && len( prc.view ?: "" ) && fileExists( variables.siteRoot & "/_includes/" & prc.view & ".bxm" );
 		var hasLayout    = useIncludes && len( prc.layout ?: "" ) && fileExists( variables.siteRoot & "/_includes/layouts/" & prc.layout & ".bxm" );
 		var isMarkup     = prc.inFile.lCase().endsWith( ".bxm" );
+		var current      = prc.inFile;
 
 		try {
 			if ( isMarkup && hasView ) {
@@ -65,16 +66,19 @@ class {
 			}
 
 			if ( hasView ) {
+				current = "_includes/#prc.view#.bxm";
 				bx:savecontent variable="renderedHtml" {
 					include "/__ssg_site/_includes/#prc.view#.bxm";
 				}
 			}
 
 			if ( hasLayout ) {
+				current = "_includes/layouts/#prc.layout#.bxm";
 				bx:savecontent variable="renderedHtml" {
 					include "/__ssg_site/_includes/layouts/#prc.layout#.bxm";
 				}
 			}
+			current = prc.inFile;
 
 			var html = trim( renderedHtml );
 			if ( ( prc.fileExt ?: "html" ) == "html" ) {
@@ -86,7 +90,7 @@ class {
 				}
 			}
 		} catch ( any e ) {
-			var failure = describeFailure( e, prc.inFile );
+			var failure = describeFailure( e, current );
 			throw( type = "ssg.RenderError", message = failure.message, detail = failure.file );
 		}
 
@@ -96,6 +100,7 @@ class {
 	/**
 	 * tagContext lists frames innermost first, with absolute filesystem paths. The first frame inside the
 	 * site root is the file that failed. Compile errors already carry "Line: N Col: N" in their message.
+	 * With no site frame, fallback (the file being included) is reported without a line.
 	 */
 	function describeFailure( required any exception, required string fallback ){
 		var message   = exception.message ?: "";
@@ -109,7 +114,7 @@ class {
 					continue;
 				}
 				var line        = val( frame.line ?: 0 );
-				var hasPosition = message.reFindNoCase( "\bLine: \d+" ) > 0;
+				var hasPosition = message.startsWith( "Error compiling [" ) && message.reFindNoCase( "\bLine: \d+" ) > 0;
 				return {
 					file    : template.mid( len( root ) + 2, len( template ) ),
 					message : message & ( line > 0 && !hasPosition ? " (line #line#)" : "" )
