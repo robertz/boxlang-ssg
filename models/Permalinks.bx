@@ -1,0 +1,48 @@
+class {
+
+	function resolve( required string inFile, required struct meta ) {
+		if ( structKeyExists( meta, "permalink" ) && len( trim( meta.permalink ) ) ) {
+			return fromPermalink( meta.permalink, meta.fileExt ?: "" );
+		}
+
+		var ext = len( meta.fileExt ?: "" ) ? meta.fileExt : "html";
+		var path = replace( inFile, "\", "/", "all" );
+		var dir = find( "/", path ) ? reReplace( path, "/[^/]*$", "" ) : "";
+		var base = listLast( path, "/" );
+		var stem = find( ".", base ) ? reReplace( base, "\.[^.]*$", "" ) : base;
+		var hasSlug = len( meta.slug ?: "" );
+		var name = hasSlug ? meta.slug : stem;
+		var prefix = len( dir ) ? dir & "/" : "";
+
+		if ( ext != "html" ) {
+			return { permalink: "/" & prefix & name & "." & ext, outFile: prefix & name & "." & ext, fileExt: ext };
+		}
+		if ( !hasSlug && stem == "index" ) {
+			return { permalink: "/" & prefix, outFile: prefix & "index.html", fileExt: ext };
+		}
+		if ( !hasSlug && stem == "404" && !len( dir ) ) {
+			return { permalink: "/404.html", outFile: "404.html", fileExt: ext };
+		}
+		return { permalink: "/" & prefix & name & "/", outFile: prefix & name & "/index.html", fileExt: ext };
+	}
+
+	function fromPermalink( required string permalink, string fileExt = "" ) {
+		var link = trim( permalink );
+		if ( left( link, 1 ) != "/" ) {
+			link = "/" & link;
+		}
+		var rel = mid( link, 2, len( link ) );
+
+		if ( right( link, 1 ) == "/" ) {
+			return { permalink: link, outFile: rel & "index.html", fileExt: len( fileExt ) ? fileExt : "html" };
+		}
+
+		var ext = fileExt;
+		if ( !len( ext ) ) {
+			var base = listLast( link, "/" );
+			ext = find( ".", base ) ? listLast( base, "." ) : "html";
+		}
+		return { permalink: link, outFile: rel, fileExt: ext };
+	}
+
+}
