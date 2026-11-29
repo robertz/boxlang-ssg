@@ -335,6 +335,61 @@ class extends="testbox.system.BaseSpec" {
 				expect( fileExists( "/tmp/escape.md" ) ).toBeFalse();
 			} );
 
+			it( "run new: --type must be letters, digits, - or _, otherwise a usage error that writes nothing", () => {
+				var root = copyFixture( "build-basic", "new-type" );
+				for ( var value in [ "[a, b]", "a b", "post:x", "a##b", "" ] ) {
+					var cli = newCli();
+					expect( cli.run( [ "new", "Typed", "--type", value, "--source", root ] ) ).toBe( 1, value );
+					var text = output( cli ).toList( char( 10 ) );
+					expect( text ).toInclude( "--type", value );
+					expect( text ).toInclude( "Usage:", value );
+				}
+				expect( fileExists( root & "/typed.md" ) ).toBeFalse();
+				expect( fileExists( root & "/posts/typed.md" ) ).toBeFalse();
+				var cli = newCli();
+				expect( cli.run( [ "new", "Typed", "--type", "my_Type-2", "--source", root ] ) ).toBe( 0 );
+				expect( fileRead( root & "/typed.md", "utf-8" ) ).toInclude( "type: my_Type-2#char( 10 )#" );
+			} );
+
+			it( "run new: collapses whitespace runs in the title, including newlines, to single spaces", () => {
+				var root = copyFixture( "build-basic", "new-space" );
+				var cli  = newCli();
+				var tab  = char( 9 );
+				expect( cli.run( [ "new", "Two#char( 10 )#Lines", "and  #tab#  gaps", "--source", root ] ) ).toBe( 0 );
+				var parsed = new models.FrontMatter().parse( root & "/posts/two-lines-and-gaps.md" );
+				expect( parsed.data.title ).toBe( "Two Lines and gaps" );
+				expect( fileRead( root & "/posts/two-lines-and-gaps.md", "utf-8" ) ).toInclude( "title: ""Two Lines and gaps""#char( 10 )#" );
+			} );
+
+			it( "run new: says a title that slugifies to nothing produces no usable file name", () => {
+				var root = copyFixture( "build-basic", "new-noslug" );
+				for ( var title in [ "!!!", "日本語" ] ) {
+					var cli = newCli();
+					expect( cli.run( [ "new", title, "--source", root ] ) ).toBe( 1, title );
+					var text = output( cli ).toList( char( 10 ) );
+					expect( text ).toInclude( "no usable file name", title );
+					expect( text ).notToInclude( "letters or digits", title );
+				}
+			} );
+
+			it( "run new: refuses a --dir inside the output directory", () => {
+				var root = copyFixture( "build-basic", "new-outdir" );
+				for ( var dir in [ "_site", "_site/posts", "./_site/x" ] ) {
+					var cli = newCli();
+					expect( cli.run( [ "new", "Lost", "--dir", dir, "--source", root ] ) ).toBe( 1, dir );
+					expect( output( cli ).toList( char( 10 ) ) ).toInclude( "--dir", dir );
+				}
+				expect( directoryExists( root & "/_site" ) ).toBeFalse();
+
+				var custom = copyFixture( "build-basic", "new-outdir-custom" );
+				fileWrite( custom & "/ssg-config.json", "{ ""outputDir"": ""public"", ""passthru"": [ ""assets"" ] }" );
+				var cli = newCli();
+				expect( cli.run( [ "new", "Lost", "--dir", "public", "--source", custom ] ) ).toBe( 1 );
+				cli = newCli();
+				expect( cli.run( [ "new", "Kept", "--dir", "_site", "--source", custom ] ) ).toBe( 0 );
+				expect( fileExists( custom & "/_site/kept.md" ) ).toBeTrue();
+			} );
+
 			it( "run build --watch: builds like build, then hands the site to the shared watcher", () => {
 				var root    = copyFixture( "build-basic", "watch" );
 				var watcher = createStub();

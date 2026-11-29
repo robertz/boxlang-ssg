@@ -146,6 +146,15 @@ if [[ "$RENEW_CODE" != "1" || "$RENEW_OUT" != *"already exists"* ]]; then
 else
 	pass "new refuses an existing file"
 fi
+
+NEWBUILD_OUT="$( boxlang module:ssg build --drafts --source site 2>&1 )"
+NEWBUILD_CODE=$?
+if [[ "$NEWBUILD_CODE" != "0" || ! -f site/_site/posts/smoke-test-one/index.html ]]; then
+	echo "$NEWBUILD_OUT"
+	fail "build with the new post: exit code $NEWBUILD_CODE or site/_site/posts/smoke-test-one/index.html not written"
+else
+	pass "build with the new post"
+fi
 rm -f site/posts/smoke-test-one.md
 
 printf '%s\n' '<bx:output>#noSuchFunction()#</bx:output>' > site/broken.bxm

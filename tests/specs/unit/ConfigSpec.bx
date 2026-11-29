@@ -197,6 +197,34 @@ class extends="testbox.system.BaseSpec" {
 				}
 			} );
 
+			it( "rejects a protocol-relative baseUrl starting with // naming baseUrl", () => {
+				for ( var value in [ "//cdn.example.com/x", "//", "///repo" ] ) {
+					try {
+						loadWith( "{ ""baseUrl"": ""#value#"" }" );
+						fail( "expected ssg.ConfigError for " & value );
+					} catch ( any e ) {
+						expect( e.type ).toBe( "ssg.ConfigError", value );
+						expect( e.message ).toInclude( "baseUrl" );
+					}
+				}
+			} );
+
+			it( "keeps siteUrl and pathPrefix defined in ssg-config.json untouched and keeps the derived values internal", () => {
+				var cfg = loadWith( "{ ""siteUrl"": ""https://mine.example"", ""pathPrefix"": ""/mine"" }" );
+				expect( cfg.siteUrl ).toBe( "https://mine.example" );
+				expect( cfg.pathPrefix ).toBe( "/mine" );
+				expect( cfg.__ssg ).toBe( { pathPrefix : "", siteUrl : "" } );
+
+				cfg = loadWith( "{ ""baseUrl"": ""https://ex.com/repo/"", ""siteUrl"": ""https://mine.example"", ""pathPrefix"": ""/mine"" }" );
+				expect( cfg.siteUrl ).toBe( "https://mine.example" );
+				expect( cfg.pathPrefix ).toBe( "/mine" );
+				expect( cfg.__ssg ).toBe( { pathPrefix : "/repo", siteUrl : "https://ex.com/repo" } );
+
+				cfg = loadWith( "{ ""baseUrl"": ""/repo"", ""siteUrl"": ""https://mine.example"" }" );
+				expect( cfg.siteUrl ).toBe( "https://mine.example" );
+				expect( cfg.pathPrefix ).toBe( "/repo" );
+			} );
+
 			it( "keeps unknown custom keys", () => {
 				expect( loadWith( "{ ""title"": ""My Site"" }" ).title ).toBe( "My Site" );
 			} );

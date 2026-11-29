@@ -4,15 +4,15 @@ class {
 		if ( structKeyExists( meta, "permalink" ) && len( trim( meta.permalink ) ) ) {
 			return fromPermalink( meta.permalink, meta.fileExt ?: "" );
 		}
-		if ( len( meta.pattern ?: "" ) ) {
-			return fromPermalink( expandPattern( inFile, meta ), meta.fileExt ?: "" );
-		}
-
 		var ext = len( meta.fileExt ?: "" ) ? meta.fileExt : "html";
 		var path = replace( inFile, "\", "/", "all" );
 		var dir = find( "/", path ) ? reReplace( path, "/[^/]*$", "" ) : "";
 		var base = listLast( path, "/" );
 		var stem = find( ".", base ) ? reReplace( base, "\.[^.]*$", "" ) : base;
+		var keepsDefault = stem == "index" || ( stem == "404" && !len( dir ) );
+		if ( len( meta.pattern ?: "" ) && !keepsDefault ) {
+			return fromPermalink( expandPattern( inFile, meta ), meta.fileExt ?: "" );
+		}
 		var hasSlug = len( meta.slug ?: "" );
 		var name = hasSlug ? meta.slug : stem;
 		var prefix = len( dir ) ? dir & "/" : "";

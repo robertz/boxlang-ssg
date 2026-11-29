@@ -23,6 +23,10 @@ class {
 		collections.tags  = tagIndex.terms;
 		collections.byTag = tagIndex.byTerm;
 
+		// 1.0 sites may have a document type named taxonomies; it keeps its collection unless taxonomies are configured
+		if ( !taxonomies.len() && collections.keyExists( "taxonomies" ) ) {
+			return collections;
+		}
 		collections[ "taxonomies" ] = {};
 		for ( var name in taxonomies ) {
 			collections.taxonomies[ name ] = compareNoCase( name, "tags" ) == 0
@@ -37,6 +41,9 @@ class {
 	// Their terms are added so that a page per term also covers terms only the generated pages will carry.
 	function addPendingTerms( required struct collections, required array templates ){
 		var paginator = new Paginator();
+		if ( !isStruct( collections.taxonomies ) ) {
+			return collections;
+		}
 		var pending   = templates.filter( ( prc ) => isUnexpanded( prc ) && !excludedByFlag( prc ) && producesPages( paginator, prc, collections ) );
 		for ( var prc in pending ) {
 			addTerms( collections.tags, tagList( prc ) );

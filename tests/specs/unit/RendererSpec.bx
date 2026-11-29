@@ -53,9 +53,8 @@ class extends="testbox.system.BaseSpec" {
 		}
 	}
 
-	private function renderUrls( required struct config ){
-		var cfg = { minify : false, tidyHtml : false, title : "T" };
-		cfg.append( config );
+	private function renderUrls( required struct urls ){
+		var cfg = { minify : false, tidyHtml : false, title : "T", "__ssg" : urls };
 		return new models.Renderer( urlRoot, {}, cfg ).render( { inFile : "urls.bxm", view : "urls", layout : "urls", content : "", fileExt : "html" } );
 	}
 
@@ -218,8 +217,27 @@ class extends="testbox.system.BaseSpec" {
 				expect( renderUrls( { pathPrefix : "", siteUrl : "http://localhost:8080" } ) ).toBe( "[l:/l|http://localhost:8080/l|T|[v:/v|http://localhost:8080/v|T|[t:/a/|http://localhost:8080/b|T|/c]]]" );
 			} );
 
+			it( "returns an argument with a scheme, or starting with // or ##, unchanged from relUrl and absUrl", () => {
+				var passRoot = expandPath( "/tests/tmp/render-urls-passthrough" );
+				if ( directoryExists( passRoot ) ) {
+					directoryDelete( passRoot, true );
+				}
+				directoryCreate( passRoot, true );
+				var values = [ "https://x.example/a", "http://x.example", "mailto:a@b.example", "tel:+15551234", "//cdn.example/x.js" ];
+				var body   = values.map( ( value ) => "##relUrl( ""#value#"" )##,##absUrl( ""#value#"" )##" ).toList( "|" );
+				fileWrite( passRoot & "/page.bxm", "<bx:output>#body#|##relUrl( ""####top"" )##,##absUrl( ""####top"" )##|##relUrl( ""posts/x"" )##,##absUrl( ""posts/x"" )##</bx:output>" );
+				try {
+					var html = new models.Renderer( passRoot, {}, { minify : false, tidyHtml : false, "__ssg" : { pathPrefix : "/repo", siteUrl : "https://ex.com/repo" } } )
+						.render( { inFile : "page.bxm", view : "", layout : "none", content : "", fileExt : "html" } );
+				} finally {
+					directoryDelete( passRoot, true );
+				}
+				var expected = values.map( ( value ) => value & "," & value ).toList( "|" );
+				expect( html ).toBe( expected & "|##top,##top|/repo/posts/x,https://ex.com/repo/posts/x" );
+			} );
+
 			it( "lets a relUrl defined in applicationHelper.bxm win over the built-in one", () => {
-				var renderer = new models.Renderer( overrideRoot, {}, { minify : false, tidyHtml : false, pathPrefix : "/repo", siteUrl : "" } );
+				var renderer = new models.Renderer( overrideRoot, {}, { minify : false, tidyHtml : false, "__ssg" : { pathPrefix : "/repo", siteUrl : "" } } );
 				expect( renderer.render( { inFile : "page.bxm", view : "", layout : "none", content : "", fileExt : "html" } ) ).toBe( "custom:x|/repo/y" );
 			} );
 		} );

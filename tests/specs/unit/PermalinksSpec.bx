@@ -72,6 +72,21 @@ class extends="testbox.system.BaseSpec" {
 				expect( () => pl.resolve( "x.md", { pattern: "/:year/:category/", date: when } ) ).toThrow( regex = ":category" );
 			} );
 
+			it( "does not apply a pattern to index documents or the root 404 document", () => {
+				var meta = { pattern: "/pages/:dir/:title/", title: "Some Title", date: when };
+				var rows = [
+					{ inFile: "index.bxm", permalink: "/", outFile: "index.html" },
+					{ inFile: "docs/index.md", permalink: "/docs/", outFile: "docs/index.html" },
+					{ inFile: "404.md", permalink: "/404.html", outFile: "404.html" },
+					{ inFile: "docs/404.md", permalink: "/pages/docs/some-title/", outFile: "pages/docs/some-title/index.html" }
+				];
+				for ( var row in rows ) {
+					var r = pl.resolve( row.inFile, meta );
+					expect( r.permalink ).toBe( row.permalink, row.inFile );
+					expect( r.outFile ).toBe( row.outFile, row.inFile );
+				}
+			} );
+
 			it( "ignores an empty pattern", () => {
 				expect( pl.resolve( "posts/x.md", { pattern: "", date: when } ).permalink ).toBe( "/posts/x/" );
 			} );

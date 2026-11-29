@@ -6,14 +6,18 @@ class {
 		var warnings  = [];
 		var root      = config.siteRoot;
 		var includes  = loadIncludes( root, errors, warnings );
-		var global    = new DataFiles().load( root, errors );
+		var global    = new DataFiles().load( root, errors, warnings );
 		var templates = [];
 		var folders   = {};
+		var taxonomies = config.taxonomies ?: [];
 
 		for ( var inFile in new Discovery().find( config ) ) {
 			try {
 				var defaults = folderDefaults( root, parentDir( inFile ), folders, errors );
 				var prc      = buildPrc( root, inFile, includes, defaults, config.permalinks ?: {}, errors, warnings );
+				if ( !prc.isEmpty() && taxonomies.len() && lCase( trim( prc.type ) ) == "taxonomies" ) {
+					throw( type = "ssg.ConfigError", message = "type ""taxonomies"" is reserved for collections.taxonomies while taxonomies are configured in ssg-config.json; use another type" );
+				}
 				if ( !prc.isEmpty() && isIncluded( prc, options, buildTime ) ) {
 					templates.append( prc );
 				}
@@ -22,12 +26,11 @@ class {
 			}
 		}
 
-		var taxonomies = config.taxonomies ?: [];
 		var builder    = new Collections();
 		var pending    = builder.addPendingTerms( buildCollections( templates, global, taxonomies ), templates );
 		var pages      = expandPagination( templates, pending, errors );
 		for ( var page in pages ) {
-			applyBaseUrl( page, config.pathPrefix ?: "", config.siteUrl ?: "" );
+			applyBaseUrl( page, config.__ssg.pathPrefix ?: "", config.__ssg.siteUrl ?: "" );
 		}
 		var collections = buildCollections( pages, global, taxonomies );
 		builder.linkNeighbours( pages, collections );
@@ -45,8 +48,11 @@ class {
 	}
 
 	// Paged items are references to these same structs, so each struct is prefixed exactly once here.
+	// An absoluteUrl already present came from front matter (document, folder defaults, layout or view).
 	private function applyBaseUrl( required struct prc, required string pathPrefix, required string siteUrl ){
-		prc.absoluteUrl = len( siteUrl ) ? siteUrl & prc.permalink : pathPrefix & prc.permalink;
+		if ( !prc.keyExists( "absoluteUrl" ) ) {
+			prc.absoluteUrl = len( siteUrl ) ? siteUrl & prc.permalink : pathPrefix & prc.permalink;
+		}
 		if ( !len( pathPrefix ) ) {
 			return;
 		}
@@ -136,9 +142,6 @@ class {
 
 		var isMarkdown         = !inFile.lCase().endsWith( ".bxm" );
 		prc.content            = isMarkdown ? markdown( parsed.body ) : parsed.body;
-		if ( !data.keyExists( "excerpt" ) ) {
-			prc.excerpt = excerptOf( parsed.body, prc.content, isMarkdown );
-		}
 		prc.date               = resolveDate( data, modified, inFile, warnings );
 		prc._explicitPermalink = data.keyExists( "permalink" ) && isSimpleValue( data.permalink ) && len( trim( data.permalink ) );
 
@@ -151,6 +154,9 @@ class {
 		}
 		if ( !len( prc.view ) ) {
 			prc.view = prc.type;
+		}
+		if ( !prc.keyExists( "excerpt" ) ) {
+			prc.excerpt = excerptOf( parsed.body, prc.content, isMarkdown );
 		}
 
 		var meta = { "pattern" : permalinks[ lCase( trim( prc.type ) ) ] ?: "", "date" : prc.date, "title" : prc.title };
@@ -227,10 +233,17 @@ class {
 		var year  = val( name.mid( found.pos[ 2 ], 4 ) );
 		var month = val( name.mid( found.pos[ 3 ], 2 ) );
 		var day   = val( name.mid( found.pos[ 4 ], 2 ) );
-		if ( month < 1 || month > 12 || day < 1 || day > daysInMonth( createDate( year, month, 1 ) ) ) {
+		if ( year < 1 || month < 1 || month > 12 || day < 1 ) {
 			return;
 		}
-		return createDate( year, month, day );
+		try {
+			if ( day > daysInMonth( createDate( year, month, 1 ) ) ) {
+				return;
+			}
+			return createDate( year, month, day );
+		} catch ( any e ) {
+			return;
+		}
 	}
 
 	private function withDefaults( required struct inherited, required struct data ){

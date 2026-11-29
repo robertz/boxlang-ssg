@@ -28,15 +28,16 @@ class {
 			}
 		}
 
-		var pathPrefix = config.pathPrefix ?: "";
-		var siteUrl    = config.siteUrl ?: "";
+		var pathPrefix = config.__ssg.pathPrefix ?: "";
+		var siteUrl    = config.__ssg.siteUrl ?: "";
 		var origin     = len( siteUrl ) ? siteUrl.left( len( siteUrl ) - len( pathPrefix ) ) : "";
-		var builtInRel = ( required string path ) => pathPrefix & ( path.startsWith( "/" ) ? path : "/" & path );
+		var isExternal = ( required string path ) => path.reFind( "^([A-Za-z][A-Za-z0-9+.-]*:|//|##)" ) > 0;
+		var builtInRel = ( required string path ) => isExternal( path ) ? path : pathPrefix & ( path.startsWith( "/" ) ? path : "/" & path );
 		if ( !variables.keyExists( "relUrl" ) ) {
 			variables.relUrl = builtInRel;
 		}
 		if ( !variables.keyExists( "absUrl" ) ) {
-			variables.absUrl = ( required string path ) => origin & builtInRel( path );
+			variables.absUrl = ( required string path ) => isExternal( path ) ? path : origin & builtInRel( path );
 		}
 		return this;
 	}

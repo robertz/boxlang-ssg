@@ -161,6 +161,21 @@ class extends="testbox.system.BaseSpec" {
 				expect( newer ).notToInclude( "post-next" );
 			} );
 
+			it( "builds with zero errors after the new command adds a post without tags", () => {
+				var siteRoot = copyStarter( "starter-new" );
+				try {
+					var cli = prepareMock( new models.Cli() );
+					cli.$( "out" );
+					expect( cli.run( [ "new", "My", "First", "Post", "--source", siteRoot ] ) ).toBe( 0 );
+					expect( fileExists( siteRoot & "/posts/my-first-post.md" ) ).toBeTrue();
+					var built = new models.Builder().build( siteRoot, { source : "", verbose : false, drafts : false, port : 8080 } );
+					expect( built.errors ).toBeEmpty( jsonSerialize( built.errors ) );
+					expect( built.written ).toInclude( "posts/my-first-post/index.html" );
+				} finally {
+					directoryDelete( siteRoot, true );
+				}
+			} );
+
 			it( "builds under baseUrl https://example.com/blog/ with no errors or warnings", () => {
 				expect( variables.prefixedResult.errors ).toBeEmpty();
 				expect( variables.prefixedResult.warnings ).toBeEmpty();

@@ -41,6 +41,22 @@ class extends="testbox.system.BaseSpec" {
 		return html.reMatch( "(href|src)=""[^""]*""" ).map( ( attr ) => attr.listRest( "=" ).mid( 2, len( attr.listRest( "=" ) ) - 2 ) );
 	}
 
+	private function writeUrlProbe( required string name, required string configJson ){
+		var target = variables.tmpRoot & "/" & name;
+		if ( directoryExists( target ) ) {
+			directoryDelete( target, true );
+		}
+		directoryCreate( target, true );
+		variables.copies.append( target );
+		fileWrite( target & "/ssg-config.json", configJson );
+		fileWrite(
+			target & "/probe.bxm",
+			"<!---" & char( 10 ) & "layout: none" & char( 10 ) & "--->" & char( 10 )
+				& "<bx:output>##config.siteUrl##|##config.pathPrefix##|##prc.permalink##|##relUrl( ""/x"" )##|##absUrl( ""/y"" )##</bx:output>"
+		);
+		return target;
+	}
+
 	private function read( required string siteRoot, required string path ){
 		return fileRead( siteRoot & "/_site/" & path, "utf-8" );
 	}
@@ -311,6 +327,26 @@ class extends="testbox.system.BaseSpec" {
 				expect( about ).toInclude( "<link rel=""canonical"" href=""http://localhost:9090/about/"">" );
 				expect( about ).toInclude( "href=""/assets/site.css""" );
 				expect( about ).notToInclude( "/repo" );
+			} );
+
+			it( "keeps a site's own siteUrl and pathPrefix config keys unchanged in templates when baseUrl is not set", () => {
+				var root = writeUrlProbe( "baseurl-userkeys", "{ ""siteUrl"": ""https://mine.example"", ""pathPrefix"": ""/mine"" }" );
+				var result = build( root );
+				expect( result.errors ).toBeEmpty();
+				expect( read( root, "probe/index.html" ) ).toBe( "https://mine.example|/mine|/probe/|/x|/y" );
+			} );
+
+			it( "applies the derived prefix to links but leaves the site's own siteUrl and pathPrefix keys as written when baseUrl is set", () => {
+				var root = writeUrlProbe( "baseurl-userkeys-prefixed", "{ ""baseUrl"": ""https://ex.com/repo/"", ""siteUrl"": ""https://mine.example"", ""pathPrefix"": ""/mine"" }" );
+				var result = build( root );
+				expect( result.errors ).toBeEmpty();
+				expect( read( root, "probe/index.html" ) ).toBe( "https://mine.example|/mine|/repo/probe/|/repo/x|https://ex.com/repo/y" );
+			} );
+
+			it( "shows the derived siteUrl and pathPrefix in config when the site does not define them", () => {
+				var root = writeUrlProbe( "baseurl-derivedkeys", "{ ""baseUrl"": ""https://ex.com/repo/"" }" );
+				expect( build( root ).errors ).toBeEmpty();
+				expect( read( root, "probe/index.html" ) ).toBe( "https://ex.com/repo|/repo|/repo/probe/|/repo/x|https://ex.com/repo/y" );
 			} );
 
 			it( "produces identical output with baseUrl absent, empty or /", () => {

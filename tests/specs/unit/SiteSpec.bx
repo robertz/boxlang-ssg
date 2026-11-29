@@ -112,6 +112,17 @@ class extends="testbox.system.BaseSpec" {
 		return new models.Site().load( cfg, { source: "", verbose: false, drafts: drafts, port: 8080 } );
 	}
 
+	private function writeSite( required string name, required struct files ){
+		var target = expandPath( "/tests/tmp/" & name );
+		recreate( target );
+		featureRoots[ name ] = target;
+		for ( var path in files ) {
+			directoryCreate( getDirectoryFromPath( target & "/" & path ), true, true );
+			fileWrite( target & "/" & path, files[ path ] );
+		}
+		return target;
+	}
+
 	private function byFile( required struct site, required string inFile ){
 		var found = site.templates.filter( ( prc ) => prc.inFile == inFile );
 		return found.len() ? found[ 1 ] : {};
@@ -479,6 +490,122 @@ class extends="testbox.system.BaseSpec" {
 
 			it( "keeps an excerpt set in front matter", () => {
 				expect( byFile( content, "posts/three.md" ).excerpt ).toBe( "Custom excerpt" );
+			} );
+		} );
+
+		describe( "Site.load keeps 1.0 behaviour", () => {
+			it( "lets a front matter absoluteUrl from the document, folder defaults, layout or view win over the computed one", () => {
+				var nl   = char( 10 );
+				var site = loadSite( writeSite( "site-compat-absolute", {
+					"ssg-config.json"                 : "{ ""baseUrl"": ""https://ex.com/repo/"" }",
+					"_includes/layouts/canon.bxm"     : "<!---" & nl & "absoluteUrl: https://layout.example/l" & nl & "--->" & nl & "x",
+					"_includes/special.bxm"           : "<!---" & nl & "absoluteUrl: https://view.example/v" & nl & "--->" & nl & "x",
+					"own.md"                          : "---" & nl & "title: Own" & nl & "absoluteUrl: https://canonical.example/one" & nl & "---" & nl & "x" & nl,
+					"folder/_defaults.yml"            : "absoluteUrl: https://folder.example/f" & nl,
+					"folder/page.md"                  : "---" & nl & "title: Folder" & nl & "---" & nl & "x" & nl,
+					"bylayout.md"                     : "---" & nl & "layout: canon" & nl & "---" & nl & "x" & nl,
+					"byview.md"                       : "---" & nl & "view: special" & nl & "---" & nl & "x" & nl,
+					"plain.md"                        : "---" & nl & "title: Plain" & nl & "---" & nl & "x" & nl
+				} ) );
+				expect( site.errors ).toBeEmpty();
+				expect( byFile( site, "own.md" ).absoluteUrl ).toBe( "https://canonical.example/one" );
+				expect( byFile( site, "own.md" ).permalink ).toBe( "/repo/own/" );
+				expect( byFile( site, "folder/page.md" ).absoluteUrl ).toBe( "https://folder.example/f" );
+				expect( byFile( site, "bylayout.md" ).absoluteUrl ).toBe( "https://layout.example/l" );
+				expect( byFile( site, "byview.md" ).absoluteUrl ).toBe( "https://view.example/v" );
+				expect( byFile( site, "plain.md" ).absoluteUrl ).toBe( "https://ex.com/repo/plain/" );
+			} );
+
+			it( "lets an excerpt from layout or view front matter apply and computes one only when no source supplies it", () => {
+				var nl   = char( 10 );
+				var site = loadSite( writeSite( "site-compat-excerpt", {
+					"_includes/layouts/withexcerpt.bxm" : "<!---" & nl & "excerpt: Layout excerpt" & nl & "--->" & nl & "x",
+					"_includes/withexcerpt.bxm"         : "<!---" & nl & "excerpt: View excerpt" & nl & "--->" & nl & "x",
+					"bylayout.md"                       : "---" & nl & "layout: withexcerpt" & nl & "---" & nl & "First para." & nl,
+					"byview.md"                         : "---" & nl & "view: withexcerpt" & nl & "---" & nl & "First para." & nl,
+					"own.md"                            : "---" & nl & "layout: withexcerpt" & nl & "excerpt: Own excerpt" & nl & "---" & nl & "First para." & nl,
+					"plain.md"                          : "---" & nl & "title: Plain" & nl & "---" & nl & "First para." & nl
+				} ) );
+				expect( site.errors ).toBeEmpty();
+				expect( byFile( site, "bylayout.md" ).excerpt ).toBe( "Layout excerpt" );
+				expect( byFile( site, "byview.md" ).excerpt ).toBe( "View excerpt" );
+				expect( byFile( site, "own.md" ).excerpt ).toBe( "Own excerpt" );
+				expect( byFile( site, "plain.md" ).excerpt ).toBe( "<p>First para.</p>" );
+			} );
+
+			it( "keeps the type collection of a type named taxonomies when no taxonomies are configured", () => {
+				var nl   = char( 10 );
+				var site = loadSite( writeSite( "site-compat-taxtype", {
+					"a.md" : "---" & nl & "title: A" & nl & "type: taxonomies" & nl & "---" & nl & "x" & nl,
+					"b.md" : "---" & nl & "title: B" & nl & "type: Taxonomies" & nl & "---" & nl & "x" & nl
+				} ) );
+				expect( site.errors ).toBeEmpty();
+				expect( isArray( site.collections.taxonomies ) ).toBeTrue();
+				expect( files( site.collections.taxonomies ).sort( "text" ) ).toBe( [ "a.md", "b.md" ] );
+			} );
+
+			it( "reports a type named taxonomies as an error naming the document when taxonomies are configured", () => {
+				var nl   = char( 10 );
+				var site = loadSite( writeSite( "site-compat-taxtype-configured", {
+					"ssg-config.json" : "{ ""taxonomies"": [ ""categories"" ] }",
+					"a.md"            : "---" & nl & "title: A" & nl & "type: taxonomies" & nl & "---" & nl & "x" & nl,
+					"b.md"            : "---" & nl & "title: B" & nl & "categories: news" & nl & "---" & nl & "x" & nl
+				} ) );
+				expect( site.errors.len() ).toBe( 1 );
+				expect( site.errors[ 1 ].file ).toBe( "a.md" );
+				expect( site.errors[ 1 ].message ).toInclude( "taxonomies" );
+				expect( isStruct( site.collections.taxonomies ) ).toBeTrue();
+				expect( site.collections.taxonomies.categories.terms ).toBe( [ "news" ] );
+			} );
+
+			it( "ignores an impossible or unparsable date in a file name without an error or warning", () => {
+				var nl    = char( 10 );
+				var names = [ "posts/0000-01-01-zero.md", "posts/2024-13-01-month.md", "posts/2023-02-29-leap.md", "posts/2024-00-10-nomonth.md", "posts/2024-05-00-noday.md" ];
+				var pages = {};
+				for ( var name in names ) {
+					pages[ name ] = "---" & nl & "title: X" & nl & "type: page" & nl & "---" & nl & "x" & nl;
+				}
+				var siteRoot = writeSite( "site-compat-baddates", pages );
+				for ( var name in names ) {
+					createObject( "java", "java.io.File" ).init( siteRoot & "/" & name ).setLastModified( parseDateTime( "2022-01-01" ).getTime() );
+				}
+				var site = loadSite( siteRoot );
+				expect( site.errors ).toBeEmpty();
+				expect( site.warnings ).toBeEmpty();
+				for ( var name in names ) {
+					expect( dateFormat( byFile( site, name ).date, "yyyy-MM-dd" ) ).toBe( "2022-01-01", name );
+				}
+			} );
+
+			it( "reports a data file beside a same-named JSON file as a warning, not an error", () => {
+				var nl   = char( 10 );
+				var site = loadSite( writeSite( "site-compat-data", {
+					"_data/people.json" : "[ ""json"" ]",
+					"_data/people.csv"  : "name" & nl & "csv" & nl,
+					"page.md"           : "---" & nl & "title: P" & nl & "---" & nl & "x" & nl
+				} ) );
+				expect( site.errors ).toBeEmpty();
+				expect( site.warnings.len() ).toBe( 1 );
+				expect( site.warnings[ 1 ].file ).toBe( "_data/people.csv" );
+				expect( site.collections.global.people ).toBe( [ "json" ] );
+			} );
+
+			it( "keeps the 1.0 URLs of index documents and the root 404 document when a page pattern is set", () => {
+				var nl   = char( 10 );
+				var site = loadSite( writeSite( "site-compat-pattern-index", {
+					"ssg-config.json" : "{ ""permalinks"": { ""page"": ""/pages/:dir/:slug/"" } }",
+					"index.bxm"       : "<p>home</p>",
+					"docs/index.md"   : "---" & nl & "title: Docs" & nl & "---" & nl & "x" & nl,
+					"404.md"          : "---" & nl & "title: Missing" & nl & "---" & nl & "x" & nl,
+					"about.md"        : "---" & nl & "title: About" & nl & "---" & nl & "x" & nl
+				} ) );
+				expect( site.errors ).toBeEmpty();
+				expect( byFile( site, "index.bxm" ).permalink ).toBe( "/" );
+				expect( byFile( site, "index.bxm" ).outFile ).toBe( "index.html" );
+				expect( byFile( site, "docs/index.md" ).permalink ).toBe( "/docs/" );
+				expect( byFile( site, "404.md" ).permalink ).toBe( "/404.html" );
+				expect( byFile( site, "404.md" ).outFile ).toBe( "404.html" );
+				expect( byFile( site, "about.md" ).permalink ).toBe( "/pages/about/" );
 			} );
 		} );
 

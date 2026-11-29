@@ -115,6 +115,37 @@ class extends="testbox.system.BaseSpec" {
 				expect( calls ).toHaveLength( 2 );
 			} );
 
+			it( "poll excludes the output directory of the current config, so changing outputDir rebuilds once, not in a loop", () => {
+				var root    = copyFixture( "build-basic", "outputdir" );
+				var config  = new models.Config().load( root );
+				var options = { source : root, verbose : false, drafts : false, port : 8080 };
+				var lines   = [];
+				var watcher = newWatcher( lines );
+				var calls   = [];
+				new models.Builder().build( root, options );
+				var before = watcher.snapshot( config );
+
+				fileWrite( root & "/ssg-config.json", "{ ""passthru"": [ ""assets"" ], ""outputDir"": ""public"" }" );
+				var after = watcher.poll( root, options, config, before, () => calls.append( 1 ) );
+				expect( calls ).toHaveLength( 1 );
+				expect( fileExists( root & "/public/index.html" ) ).toBeTrue();
+				expect( after.keyArray().filter( ( path ) => path.startsWith( "public/" ) ) ).toBeEmpty();
+
+				sleep( 1100 );
+				var settled = watcher.poll( root, options, config, after, () => calls.append( 1 ) );
+				expect( calls ).toHaveLength( 1, lines.toList( "; " ) );
+				expect( watcher.poll( root, options, config, settled, () => calls.append( 1 ) ) ).toBe( settled );
+				expect( calls ).toHaveLength( 1 );
+
+				fileWrite( root & "/ssg-config.json", "{ not json" );
+				var broken = watcher.poll( root, options, config, settled, () => calls.append( 1 ) );
+				expect( calls ).toHaveLength( 2 );
+				expect( lines.last() ).toBe( "Build failed with 1 error(s)" );
+				expect( broken.keyArray().filter( ( path ) => path.startsWith( "public/" ) ) ).toBeEmpty();
+				expect( watcher.poll( root, options, config, broken, () => calls.append( 1 ) ) ).toBe( broken );
+				expect( calls ).toHaveLength( 2 );
+			} );
+
 			it( "watch polls until the stop condition is true", () => {
 				var root    = copyFixture( "build-basic", "watch" );
 				var config  = new models.Config().load( root );

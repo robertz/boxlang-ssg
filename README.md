@@ -67,10 +67,10 @@ Run commands as `boxlang module:ssg <command> [options]` from the site root, or 
 | `--verbose` | `build` | Lists every file written. |
 | `--drafts` | `build`, `serve` | Also builds drafts: documents with `published: false`, and posts (`type: post`) whose date is in the future. Without it, both are left out of the output and of every collection. Other document types are never skipped because of their date. |
 | `--port <n>` | `serve` | Port to serve on. Default: 8080. |
-| `--watch` | `build` | After building, checks the site for changes every second and rebuilds, printing one line per rebuild, until you press Ctrl-C. A failed rebuild prints its errors and watching continues. |
+| `--watch` | `build` | After building, checks the site for changes every second and rebuilds until you press Ctrl-C. Each rebuild prints its warnings and errors, if any, then a summary line (`Rebuilt <n> files in <ms> ms`, or `Build failed with <n> error(s)`); watching continues after a failed rebuild. |
 | `--no-reload` | `serve` | Turns live reload off: pages are served exactly as built. |
-| `--type <type>` | `new` | `type` written into the front matter. Default: `post`. |
-| `--dir <dir>` | `new` | Folder for the new file, relative to the site root. Default: `posts` for type `post`, otherwise the site root. |
+| `--type <type>` | `new` | `type` written into the front matter: letters, digits, `-` and `_` only (anything else is a usage error). Default: `post`. |
+| `--dir <dir>` | `new` | Folder for the new file, relative to the site root, outside `outputDir`. Default: `posts` for type `post`, otherwise the site root. |
 | `--draft` | `new` | Adds `published: false`. |
 
 `--watch`, `--no-reload`, `--type`, `--dir` and `--draft` are usage errors (exit code 1) on any other command.
@@ -98,9 +98,9 @@ Notes:
 
 - `serve` uses a small web server built into the module, so it needs nothing beyond BoxLang. It listens on `127.0.0.1` only, answers a missing page with the site's `404.html` when there is one, and tells browsers not to cache. If the port is already in use, `serve` says so and exits 2. It is a preview server, not something to put on the internet.
 - Live reload: `serve` adds a small inline `<script>` before `</body>` (or at the end when there is none) of every HTML page it sends, the 404 page included. The script asks `/__ssg/reload` about once a second and reloads the page after each rebuild, failed rebuilds included, so fixing an error shows up too. The files in `outputDir` are never changed; only the response is. With `--no-reload` nothing is injected and `/__ssg/reload` is an ordinary missing page.
-- `serve` ignores `baseUrl` and previews the site at the root: `pathPrefix` is `""` and `siteUrl` is `http://localhost:<port>`. `build` uses the configured value.
-- `serve` serves the `outputDir` it read at start. After changing `outputDir` in `ssg-config.json`, stop and restart `serve`.
-- `serve` and `build --watch` watch every file under the site root except `outputDir`, folders whose name starts with `.` and symbolically linked folders.
+- `serve` ignores `baseUrl` and previews the site at the root: links get no path prefix and `absUrl()` and `prc.absoluteUrl` use `http://localhost:<port>`. `build` uses the configured value.
+- `serve` and `build --watch` watch every file under the site root except `outputDir`, folders whose name starts with `.` and symbolically linked folders. `outputDir` is read again from `ssg-config.json` on every check (the last one that loaded is kept while the file does not load), so changing it triggers one rebuild into the new folder, not a rebuild loop. The old output folder is left in place and from then on counts as source; delete it.
+- `serve` keeps serving the `outputDir` it read at start, even after `outputDir` changes and the site is rebuilt into the new folder. Stop and restart `serve` to serve the new one.
 - The `boxlang` launcher in BoxLang 1.19 splits arguments that contain spaces, so `--source "my site"` does not work through it. `cd` into the site and run the command there instead.
 
 ## Site layout
@@ -224,7 +224,7 @@ Besides its front matter keys, `prc` holds:
 | `inFile` | Source path relative to the site root, for example `posts/hello-world.md` |
 | `outFile` | Output path relative to `outputDir`, for example `posts/hello-world/index.html`. Never includes the `baseUrl` path. |
 | `permalink` | URL of the page, for example `/posts/hello-world/`, or `/blog/posts/hello-world/` with a `baseUrl` path of `/blog` |
-| `absoluteUrl` | Full URL of the page, `https://example.com/blog/posts/hello-world/`, when `baseUrl` has a scheme and host; otherwise the same as `permalink` |
+| `absoluteUrl` | Full URL of the page, `https://example.com/blog/posts/hello-world/`, when `baseUrl` has a scheme and host; otherwise the same as `permalink`. An `absoluteUrl` set in front matter (the document's, folder defaults', or its layout's or view's) is kept as written. |
 | `fileSlug` | Source file name without extension |
 | `content` | Converted Markdown for `.md`; in views, the rendered document |
 | `excerpt` | A short summary as HTML. See below. |
@@ -232,7 +232,7 @@ Besides its front matter keys, `prc` holds:
 | `date` | Resolved date (a date object) |
 | `lastModified` | File modified time, ISO 8601 |
 
-`prc.excerpt` is the `excerpt` front matter key when there is one. Otherwise, when the body contains `<!--more-->`, it is everything before the marker (for `.md` converted to HTML; for `.bxm` the template source before the marker, not executed). Otherwise, for `.md`, it is the first paragraph (`<p>...</p>`) of the converted HTML, and for `.bxm` it is `""`. The marker itself stays in `prc.content`; as an HTML comment it does not show.
+`prc.excerpt` is the `excerpt` front matter key when there is one, from the document, its folder defaults, or its layout or view. Otherwise, when the body contains `<!--more-->`, it is everything before the marker (for `.md` converted to HTML; for `.bxm` the template source before the marker, not executed). Otherwise, for `.md`, it is the first paragraph (`<p>...</p>`) of the converted HTML, and for `.bxm` it is `""`. The marker itself stays in `prc.content`; as an HTML comment it does not show.
 
 `prc.previous` and `prc.next` link each document to its neighbours in `collections.<type>`, in that collection's order. Posts are newest first, so on a post `next` is the newer post and `previous` the older one. Each is an empty struct when there is no neighbour, and otherwise a small struct `{ title, permalink, absoluteUrl, date }`:
 
@@ -282,7 +282,7 @@ date: 2026-11-29
 ---
 ```
 
-`date` is today, and `--draft` adds `published: false`. The title is written as a quoted YAML string, so `:` and `#` are safe. `new` prints the path it created, relative to the site root. It refuses, with exit code 1, when no title is given, when the title has no letters or digits, when the file already exists, or when `--dir` points outside the site root.
+`date` is today, and `--draft` adds `published: false`. Runs of whitespace in the title, line breaks included, become single spaces. The title is written as a quoted YAML string, so `:` and `#` are safe. `new` prints the path it created, relative to the site root. It refuses, with exit code 1, when no title is given, when the title produces no usable file name (the slug keeps only `a-z`, `0-9` and `-`, so a title such as `!!!` or one written entirely in a non-Latin script gives an empty name), when the file already exists, or when `--dir` points outside the site root or into `outputDir`.
 
 ## URL scheme
 
@@ -306,12 +306,12 @@ URLs are folder-style, so a built site works on any static host without a router
 
 The rules:
 
-- With no `permalink`, a document is written to `<dir>/<name>/index.html` with the URL `/<dir>/<name>/`. `<name>` is `slug` when set, otherwise the file name.
+- An explicit `permalink` always wins, for every type. Ending in `/`, it writes `index.html` under it; otherwise it is the file path as written. A leading `/` is added if missing.
+- Otherwise a [permalink pattern](#permalink-patterns) for the document's type, when configured, is used, except for `index` documents and the root `404` document, which keep the URLs below.
+- Otherwise, a document is written to `<dir>/<name>/index.html` with the URL `/<dir>/<name>/`. `<name>` is `slug` when set, otherwise the file name.
 - `index.md` or `index.bxm` in a folder is written to `<dir>/index.html` with the URL `/<dir>/`.
 - `404.md` at the site root is written to `/404.html`, where static hosts look for it.
 - A non-HTML `fileExt` keeps the flat form `<dir>/<name>.<ext>`.
-- An explicit `permalink` always wins, for every type. Ending in `/`, it writes `index.html` under it; otherwise it is the file path as written. A leading `/` is added if missing.
-- Otherwise a [permalink pattern](#permalink-patterns) for the document's type, when configured, is used.
 
 Two documents that resolve to the same output file fail the build.
 
@@ -338,7 +338,7 @@ With this, `posts/2026-03-01-launch.md` (type `post`) is written to `2026/03/lau
 | `:title` | Slugified `title`, or `:slug` when the title is empty |
 | `:dir` | Folder of the source file relative to the site root, without leading or trailing `/`; empty at the root (a resulting `//` becomes `/`) |
 
-The result follows the same rules as an explicit `permalink` (ending in `/` writes `index.html`). An explicit `permalink` in the front matter, or from folder defaults, still wins. An unknown token fails the build naming the document. A pattern applies to every document of its type, `index` and `404` files included, so give those an explicit `permalink` if a pattern for their type should not move them.
+The result follows the same rules as an explicit `permalink` (ending in `/` writes `index.html`). An explicit `permalink` in the front matter, or from folder defaults, still wins. An unknown token fails the build naming the document. A pattern applies to every document of its type except `index.md`/`index.bxm` in any folder and `404.md`/`404.bxm` at the site root: with a pattern for `page`, `index.bxm` stays at `/`, `docs/index.md` at `/docs/` and `404.md` at `/404.html`. Give such a document an explicit `permalink` to move it.
 
 ### Base URL
 
@@ -351,7 +351,7 @@ Set `baseUrl` when the site is not served from the root of its host, or to get a
 | `"https://example.com"` | `""` | `https://example.com` |
 | `"https://user.github.io/repo/"` | `/repo` | `https://user.github.io/repo` |
 
-`pathPrefix` and `siteUrl` are added to `config`. `pathPrefix` is put in front of every `prc.permalink`, every pagination `href`, and the `permalink` of every document in `collections`; `prc.outFile` is not changed, so the files are written to the same place. `prc.absoluteUrl` is `siteUrl` plus the page's path when `siteUrl` is set.
+`pathPrefix` and `siteUrl` are also readable as `config.pathPrefix` and `config.siteUrl`, unless `ssg-config.json` defines keys with those names (see [Configuration](#configuration)). `pathPrefix` is put in front of every `prc.permalink`, every pagination `href`, and the `permalink` of every document in `collections`; `prc.outFile` is not changed, so the files are written to the same place. `prc.absoluteUrl` is `siteUrl` plus the page's path when `siteUrl` is set.
 
 URLs you write by hand in templates need the prefix too. Use the helpers, callable from any template, view, layout or `applicationHelper.bxm` function:
 
@@ -360,7 +360,9 @@ URLs you write by hand in templates need the prefix too. Use the helpers, callab
 | `relUrl( "/assets/site.css" )` | `/repo/assets/site.css` | `/assets/site.css` |
 | `absUrl( "/feed.xml" )` | `https://user.github.io/repo/feed.xml` | `/feed.xml` |
 
-A path without a leading `/` gets one. `absUrl` returns the same as `relUrl` when `baseUrl` has no scheme and host. A function named `relUrl` or `absUrl` in your `applicationHelper.bxm` replaces the built-in one.
+A path without a leading `/` gets one. An argument that already has a scheme (`https:`, `mailto:` and so on) or starts with `//` or `#` is returned unchanged by both. `absUrl` returns the same as `relUrl` when `baseUrl` has no scheme and host. A function named `relUrl` or `absUrl` in your `applicationHelper.bxm` replaces the built-in one.
+
+`prc.permalink`, pagination `href`s and the permalinks in `collections` already include the prefix, so use them as they are: `relUrl( prc.permalink )` adds the prefix a second time (`/repo/repo/about/`).
 
 `serve` ignores `baseUrl` (see the notes under [Commands and flags](#commands-and-flags)).
 
@@ -391,7 +393,7 @@ Pagination over `collections.tags` (or a taxonomy's `terms`) also produces pages
 }
 ```
 
-A document with `categories: [ Guides, News ]`, or `categories: Guides`, then appears in `collections.taxonomies.categories.byTerm.guides`. Values are read the way `tags` are: a single value is one term, an empty value is none, and a list nested in a one-element list is flattened. `collections.taxonomies` always exists, empty when nothing is configured. Listing `tags` is allowed and gives the same terms as `collections.tags`. A page per term:
+A document with `categories: [ Guides, News ]`, or `categories: Guides`, then appears in `collections.taxonomies.categories.byTerm.guides`. A single value is one term and a list gives one term per entry; an empty value gives none, and entries that are empty or are themselves lists or mappings are skipped. When the first entry of the list is itself a list, that inner list is used instead (`[ [ Guides, News ] ]` reads as `[ Guides, News ]`). `tags` follow the same rules, except that for `tags` this inner-list case is handled only in a document's own front matter, not in folder defaults. `collections.taxonomies` always exists, empty when nothing is configured. Listing `tags` is allowed and gives the same terms as `collections.tags`. A page per term:
 
 ```html
 <!---
@@ -409,7 +411,9 @@ Every `.json`, `.yml`, `.yaml` and `.csv` file under `_data/` is loaded into `co
 
 - JSON and YAML files hold any value. An empty YAML file is an empty struct.
 - A CSV file becomes an array of structs: the first row is the header, each further row a struct keyed by the header names, with every value a string. Quoted fields may contain commas, line breaks and doubled quotes (`""`). Blank lines at the end are ignored; a row with a different number of fields than the header fails the build.
-- Two files that resolve to the same key, such as `_data/team.json` and `_data/team.yml`, fail the build naming both, as does a file that does not parse.
+- A `.yml`, `.yaml` or `.csv` file with the same key as a `.json` file, such as `_data/team.json` and `_data/team.yml`, is skipped: the JSON file is used and the build prints a warning naming both.
+- Two `.yml`, `.yaml` or `.csv` files with the same key, such as `_data/team.yml` and `_data/team.csv`, fail the build naming both, as does a file that does not parse.
+- Two `.json` files with the same key, such as `_data/team.json` and `_data/team.backup.json` (the key is the file name up to its first `.`), are both loaded and the one listed later by the file system wins, as in 1.0.
 
 ## Pagination
 
@@ -478,7 +482,7 @@ pagination:
 </bx:output>
 ```
 
-Link to a tag page with the same slug: `<a href="/tag/#slugify( tag )#/">#tag#</a>`.
+Link to a tag page with the same slug: `<a href="#relUrl( '/tag/' & slugify( tag ) & '/' )#">#tag#</a>`.
 
 ## Configuration
 
@@ -504,17 +508,24 @@ Link to a tag page with the same slug: `<a href="/tag/#slugify( tag )#/">#tag#</
 | `ignore` | `[]` | Folders, relative to the site root, to leave out of the build. |
 | `minify` | `false` | Removes blank lines from HTML output. |
 | `tidyHtml` | `false` | Reformats HTML output with jsoup. |
-| `baseUrl` | `""` | Public URL of the site (`https://example.com/`, `https://user.github.io/repo/`) or a path prefix (`/repo`). It must start with `http://`, `https://` or `/`, and contain no `?` or `#`. See [Base URL](#base-url). |
+| `baseUrl` | `""` | Public URL of the site (`https://example.com/`, `https://user.github.io/repo/`) or a path prefix (`/repo`). It must start with `http://`, `https://` or a single `/` (not `//`), and contain no `?` or `#`. See [Base URL](#base-url). |
 | `permalinks` | `{}` | Permalink pattern per document type, for example `{ "post": "/:year/:month/:slug/" }`. See [Permalink patterns](#permalink-patterns). |
 | `taxonomies` | `[]` | Front matter keys to group documents by, besides `tags`. See [Taxonomies](#taxonomies). |
 
 `minify` and `tidyHtml` apply to HTML output only. Invalid JSON, or a value of the wrong type for one of these keys, fails the build with a message naming the key.
 
-Any other key is kept and can be read in templates through `config`, for example `config.site.title` in the starter. `siteRoot`, `outputPath`, `pathPrefix` and `siteUrl` are set by the generator and overwrite a key of the same name in the file.
+Any other key is kept and can be read in templates through `config`, for example `config.site.title` in the starter.
+
+Reserved names:
+
+- `siteRoot`, `outputPath` and `__ssg` are set by the generator and overwrite a key of the same name in the file.
+- `siteUrl` and `pathPrefix`: when the file does not define them, `config.siteUrl` and `config.pathPrefix` hold the values derived from `baseUrl`. When it does, they are kept exactly as written, whatever `baseUrl` is; links, `relUrl()`, `absUrl()` and `prc.absoluteUrl` still use the values derived from `baseUrl`.
+- Collection names: `collections.all`, `collections.tags`, `collections.byTag` and `collections.global` are built in; do not use `all`, `tags`, `byTag` or `global` as a document type.
+- `taxonomies` as a document type: with no `taxonomies` configured, `collections.taxonomies` is the collection of documents of that type, as in 1.0. With `taxonomies` configured, a document of type `taxonomies` fails the build naming the document.
 
 ### Feed and sitemap
 
-The starter's `feed.bxm` writes an Atom feed of `collections.post`, newest first, to `/feed.xml`, and the layout links it with `<link rel="alternate" type="application/atom+xml">`. `sitemap.bxm` writes `/sitemap.xml` with one entry per HTML page in `collections.all`, leaving out `404.html`. Both use `layout: none` and `excludeFromCollections: true`, and take their links from `prc.absoluteUrl`.
+The starter's `feed.bxm` writes an Atom feed of `collections.post`, newest first, to `/feed.xml`, and the layout links it with `<link rel="alternate" type="application/atom+xml">`. `sitemap.bxm` writes `/sitemap.xml` with one entry per HTML page in `collections.all`, leaving out `404.html`. Both use `layout: none` and `excludeFromCollections: true`. Their entries link to each document's `absoluteUrl`; the feed's own `rel="self"` link is its `prc.absoluteUrl`, and its site link and `<id>` come from `absUrl( '/' )`.
 
 Set `baseUrl` to the site's public URL before publishing. With the default empty `baseUrl`, the links in the feed and sitemap are root-relative paths such as `/posts/hello-world/`, which feed readers and search engines do not accept.
 

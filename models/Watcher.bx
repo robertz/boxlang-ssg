@@ -30,6 +30,7 @@ class {
 		required any afterRebuild,
 		any shouldStop = () => false
 	){
+		variables.outputPath = config.outputPath;
 		var before = snapshot( config );
 		while ( !shouldStop() ) {
 			sleep( 1000 );
@@ -44,13 +45,25 @@ class {
 		required struct before,
 		required any afterRebuild
 	){
-		var after = snapshot( config );
+		var after = snapshot( { siteRoot : config.siteRoot, outputPath : currentOutputPath( siteRoot, config ) } );
 		if ( !changed( before, after ) ) {
 			return before;
 		}
 		build( siteRoot, options, "Rebuilt" );
 		afterRebuild();
 		return after;
+	}
+
+	// outputDir may change while watching; the new output folder must not be seen as source or every build triggers the next
+	private function currentOutputPath( required string siteRoot, required struct config ){
+		try {
+			variables.outputPath = new Config().load( siteRoot ).outputPath;
+		} catch ( any e ) {
+			if ( e.type != "ssg.ConfigError" ) {
+				rethrow;
+			}
+		}
+		return variables.outputPath ?: config.outputPath;
 	}
 
 	function snapshot( required struct config ){

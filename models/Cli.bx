@@ -95,6 +95,9 @@ class {
 				case "--type":
 				case "--dir":
 					parsed.options[ token.mid( 3, len( token ) ) ] = flagValue( args, i );
+					if ( token == "--type" && !reFind( "^[A-Za-z0-9_-]+$", parsed.options.type ) ) {
+						throw( type = "ssg.UsageError", message = "--type must contain only letters, digits, - and _, got ""#parsed.options.type#""" );
+					}
 					commandFlags.append( { flag : token, command : "new" } );
 					i++;
 					break;
@@ -307,14 +310,14 @@ class {
 			return 1;
 		}
 
-		var title = trim( parsed.positional.toList( " " ) );
+		var title = trim( parsed.positional.toList( " " ).reReplace( "\s+", " ", "all" ) );
 		if ( !len( title ) ) {
 			out( "new needs a title, e.g. boxlang module:ssg new My First Post" );
 			return 1;
 		}
 		var name = new Permalinks().cleanSlug( title );
 		if ( !len( name ) ) {
-			out( "The title ""#title#"" has no letters or digits to make a file name from" );
+			out( "The title ""#title#"" produces no usable file name (file names keep only a-z, 0-9 and -)" );
 			return 1;
 		}
 
@@ -322,6 +325,19 @@ class {
 		var folder = createObject( "java", "java.io.File" ).init( siteRoot ).toPath().resolve( dir ).normalize().toString().replace( "\", "/", "all" );
 		if ( folder != siteRoot && !folder.startsWith( siteRoot & "/" ) ) {
 			out( "--dir ""#dir#"" must be inside the site root" );
+			return 1;
+		}
+		try {
+			var outputPath = new Config().load( siteRoot ).outputPath;
+		} catch ( any e ) {
+			if ( e.type != "ssg.ConfigError" ) {
+				rethrow;
+			}
+			printProblems( [ { file : "ssg-config.json", message : e.message } ] );
+			return 2;
+		}
+		if ( folder == outputPath || folder.startsWith( outputPath & "/" ) ) {
+			out( "--dir ""#dir#"" is inside the output directory, which every build deletes" );
 			return 1;
 		}
 

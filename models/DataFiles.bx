@@ -1,13 +1,25 @@
 class {
 
-	variables.extensions = [ "json", "yml", "yaml", "csv" ];
+	variables.extensions = [ "yml", "yaml", "csv" ];
 
-	function load( required string root, required array errors ){
+	/**
+	 * JSON files are loaded exactly as 1.0 did: in directoryList order, a later file with the same key replacing an
+	 * earlier one. The other formats are new: one beside a JSON file of the same key is skipped with a warning (1.0
+	 * ignored it), and two of them with the same key are an error.
+	 */
+	function load( required string root, required array errors, array warnings = [] ){
 		var global  = {};
 		var dataDir = root & "/_data";
 		if ( !directoryExists( dataDir ) ) {
 			return global;
 		}
+		var jsonSources = {};
+		for ( var absolute in directoryList( dataDir, true, "path", "*.json" ) ) {
+			var relative = absolute.replace( "\", "/", "all" ).mid( len( dataDir ) + 2, len( absolute ) );
+			jsonSources[ keyPathOf( relative ) ] = relative;
+			store( global, absolute, relative, errors );
+		}
+
 		var sources = {};
 		var found   = directoryList( dataDir, true, "path", "", "", "file" )
 			.map( ( absolute ) => absolute.replace( "\", "/", "all" ) )
@@ -15,31 +27,47 @@ class {
 			.sort( "text" );
 		for ( var absolute in found ) {
 			var relative = absolute.mid( len( dataDir ) + 2, len( absolute ) );
-			var parts    = relative.listToArray( "/" );
-			var stem     = parts.last().listFirst( "." );
-			var keyPath  = relative.reReplace( "[^/]*$", "" ) & stem;
+			var keyPath  = keyPathOf( relative );
+			var dataKey  = keyPath.replace( "/", ".", "all" );
+			if ( jsonSources.keyExists( keyPath ) ) {
+				warnings.append( {
+					file    : "_data/" & relative,
+					message : "_data/#jsonSources[ keyPath ]# and _data/#relative# both define the data key ""#dataKey#""; using _data/#jsonSources[ keyPath ]#"
+				} );
+				continue;
+			}
 			if ( sources.keyExists( keyPath ) ) {
 				errors.append( {
 					file    : "_data/" & relative,
-					message : "_data/#sources[ keyPath ]# and _data/#relative# both define the data key ""#keyPath.replace( "/", ".", "all" )#"""
+					message : "_data/#sources[ keyPath ]# and _data/#relative# both define the data key ""#dataKey#"""
 				} );
 				continue;
 			}
 			sources[ keyPath ] = relative;
-			var target = global;
-			for ( var i = 1; i < parts.len(); i++ ) {
-				if ( !target.keyExists( parts[ i ] ) ) {
-					target[ parts[ i ] ] = {};
-				}
-				target = target[ parts[ i ] ];
-			}
-			try {
-				target[ stem ] = read( absolute );
-			} catch ( any e ) {
-				errors.append( { file : "_data/" & relative, message : e.message } );
-			}
+			store( global, absolute, relative, errors );
 		}
 		return global;
+	}
+
+	private function keyPathOf( required string relative ){
+		return relative.reReplace( "[^/]*$", "" ) & relative.listLast( "/" ).listFirst( "." );
+	}
+
+	private function store( required struct global, required string absolute, required string relative, required array errors ){
+		var parts  = relative.listToArray( "/" );
+		var stem   = parts.last().listFirst( "." );
+		var target = global;
+		for ( var i = 1; i < parts.len(); i++ ) {
+			if ( !target.keyExists( parts[ i ] ) ) {
+				target[ parts[ i ] ] = {};
+			}
+			target = target[ parts[ i ] ];
+		}
+		try {
+			target[ stem ] = read( absolute );
+		} catch ( any e ) {
+			errors.append( { file : "_data/" & relative, message : e.message } );
+		}
 	}
 
 	private function isDataFile( required string path ){

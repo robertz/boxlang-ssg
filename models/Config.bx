@@ -14,8 +14,8 @@ class {
 		};
 
 		var configFile = root & "/ssg-config.json";
+		var userConfig = {};
 		if ( fileExists( configFile ) ) {
-			var userConfig = "";
 			try {
 				userConfig = jsonDeserialize( fileRead( configFile, "utf-8" ) );
 			} catch ( any e ) {
@@ -29,7 +29,14 @@ class {
 		cfg.append( overrides );
 
 		validateTypes( cfg );
-		cfg.append( parseBaseUrl( cfg.baseUrl ) );
+		// 1.0 templates could read custom siteUrl/pathPrefix keys from config, so the engine keeps its own copy
+		var urls = parseBaseUrl( cfg.baseUrl );
+		cfg[ "__ssg" ] = urls;
+		for ( var key in urls ) {
+			if ( !userConfig.keyArray().some( ( name ) => compareNoCase( name, key ) == 0 ) ) {
+				cfg[ key ] = urls[ key ];
+			}
+		}
 
 		var outputPath = resolveOutputPath( root, cfg.outputDir );
 
@@ -78,7 +85,7 @@ class {
 	}
 
 	private function parseBaseUrl( required any baseUrl ){
-		var invalid = "ssg-config.json: baseUrl must be an http:// or https:// URL or a path starting with /, without ? or ##";
+		var invalid = "ssg-config.json: baseUrl must be an http:// or https:// URL or a path starting with a single /, without ? or ##";
 		if ( !isString( baseUrl ) ) {
 			throw( type = "ssg.ConfigError", message = invalid );
 		}
@@ -94,7 +101,7 @@ class {
 		if ( parts.pos[ 1 ] ) {
 			origin = baseUrl.mid( parts.pos[ 2 ], parts.len[ 2 ] );
 			path   = parts.len[ 3 ] ? baseUrl.mid( parts.pos[ 3 ], parts.len[ 3 ] ) : "";
-		} else if ( !baseUrl.startsWith( "/" ) ) {
+		} else if ( !baseUrl.startsWith( "/" ) || baseUrl.startsWith( "//" ) ) {
 			throw( type = "ssg.ConfigError", message = invalid );
 		}
 		var prefix = trimTrailingSlash( path );
