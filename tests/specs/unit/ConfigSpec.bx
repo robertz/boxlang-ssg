@@ -219,6 +219,23 @@ class extends="testbox.system.BaseSpec" {
 				}
 			} );
 
+			it( "defaults taxonomies to an empty array and keeps configured names", () => {
+				expect( loadWith( "{}" ).taxonomies ).toBe( [] );
+				expect( loadWith( "{ ""taxonomies"": [ ""categories"", ""tags"" ] }" ).taxonomies ).toBe( [ "categories", "tags" ] );
+			} );
+
+			it( "rejects taxonomies that are not an array of key names", () => {
+				for ( var json in [ """categories""", "{}", "null", "[ 1 ]", "[ """" ]", "[ [ ""a"" ] ]" ] ) {
+					try {
+						loadWith( "{ ""taxonomies"": #json# }" );
+						fail( "expected ssg.ConfigError for " & json );
+					} catch ( any e ) {
+						expect( e.type ).toBe( "ssg.ConfigError", json );
+						expect( e.message ).toInclude( "taxonomies" );
+					}
+				}
+			} );
+
 			it( "applies a baseUrl override over the configured value", () => {
 				var cfg = loadWith( "{ ""baseUrl"": ""bad"" }", { baseUrl : "http://localhost:8080" } );
 				expect( cfg.pathPrefix ).toBe( "" );

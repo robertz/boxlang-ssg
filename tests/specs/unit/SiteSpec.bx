@@ -408,6 +408,123 @@ class extends="testbox.system.BaseSpec" {
 				expect( files( site.templates ) ).toBe( [ "y.md" ] );
 			} );
 		} );
+
+		describe( "Site.load taxonomies and tag pages", () => {
+			beforeEach( () => {
+				variables.content = loadSite( expandPath( "/tests/fixtures/site-content" ) );
+			} );
+
+			it( "builds a tag page for every tag in the final collections.tags, including tags carried by paginated documents", () => {
+				expect( content.errors ).toBeEmpty();
+				var tagPages = content.templates.filter( ( prc ) => prc.inFile == "tags.bxm" );
+				expect( tagPages.map( ( prc ) => prc.tag ) ).toBe( content.collections.tags );
+				expect( content.collections.tags ).toBe( [ "paged", "t1" ] );
+			} );
+
+			it( "skips tags of a paginated document that produces no pages", () => {
+				expect( content.collections.tags ).notToInclude( "ghost" );
+				expect( content.collections.taxonomies.categories.terms ).notToInclude( "Ghost" );
+				expect( files( content.templates ) ).notToInclude( "empty.bxm" );
+			} );
+
+			it( "builds sorted unique terms and newest-first byTerm for each configured taxonomy", () => {
+				var categories = content.collections.taxonomies.categories;
+				expect( categories.terms ).toBe( [ "alpha", "Beta", "Gamma", "Misc", "News", "Paged" ] );
+				expect( categories.byTerm.keyArray().sort( "text" ) ).toBe( [ "alpha", "beta", "gamma", "misc", "news", "paged" ] );
+				expect( files( categories.byTerm.news ) ).toBe( [ "posts/two.md", "posts/one.md" ] );
+				expect( files( categories.byTerm.misc ) ).toBe( [ "about.md" ] );
+				expect( files( categories.byTerm.gamma ) ).toBe( [ "posts/three.md" ] );
+				expect( categories.byTerm.paged.map( ( prc ) => prc.permalink ) ).toBe( [ "/item/x/", "/item/y/" ] );
+				expect( categories.terms ).notToInclude( "Secret" );
+			} );
+
+			it( "paginates over taxonomy terms through collections.taxonomies", () => {
+				var catPages = content.templates.filter( ( prc ) => prc.inFile == "categories.bxm" );
+				expect( catPages.map( ( prc ) => prc.cat ) ).toBe( content.collections.taxonomies.categories.terms );
+				expect( catPages.map( ( prc ) => prc.permalink ) ).toInclude( "/category/news/" );
+			} );
+
+			it( "lets tags be listed as a taxonomy with the same terms as collections.tags", () => {
+				expect( content.collections.taxonomies.tags.terms ).toBe( content.collections.tags );
+				expect( content.collections.taxonomies.tags.byTerm.keyArray().sort( "text" ) ).toBe( content.collections.byTag.keyArray().sort( "text" ) );
+			} );
+
+			it( "always provides collections.taxonomies, empty when none are configured", () => {
+				expect( loadSite( root ).collections.taxonomies ).toBe( {} );
+			} );
+		} );
+
+		describe( "Site.load excerpts", () => {
+			beforeEach( () => {
+				variables.content = loadSite( expandPath( "/tests/fixtures/site-content" ) );
+			} );
+
+			it( "uses the first paragraph of converted Markdown when there is no marker", () => {
+				expect( byFile( content, "posts/one.md" ).excerpt ).toBe( "<p>First <em>para</em>.</p>" );
+				expect( byFile( content, "about.md" ).excerpt ).toBe( "<p>About para.</p>" );
+			} );
+
+			it( "uses the converted content before <!--more--> and leaves the marker in content", () => {
+				var two = byFile( content, "posts/two.md" );
+				expect( two.excerpt ).toBe( "<p>Intro <strong>bold</strong></p>" );
+				expect( two.content ).toInclude( "<!--more-->" );
+				expect( two.content ).toInclude( "Rest of two." );
+			} );
+
+			it( "uses the source before the marker for a .bxm template and an empty string otherwise", () => {
+				expect( byFile( content, "widget.bxm" ).excerpt ).toBe( "<p>Lead</p>" );
+				expect( byFile( content, "plain.bxm" ).excerpt ).toBe( "" );
+				expect( byFile( content, "contact.md" ).excerpt ).toBe( "" );
+			} );
+
+			it( "keeps an excerpt set in front matter", () => {
+				expect( byFile( content, "posts/three.md" ).excerpt ).toBe( "Custom excerpt" );
+			} );
+		} );
+
+		describe( "Site.load previous and next", () => {
+			beforeEach( () => {
+				variables.content = loadSite( expandPath( "/tests/fixtures/site-content" ) );
+			} );
+
+			it( "links posts so next is the newer post and previous the older one", () => {
+				var two = byFile( content, "posts/two.md" );
+				expect( two.next.keyArray().sort( "text" ) ).toBe( [ "absoluteUrl", "date", "permalink", "title" ] );
+				expect( two.next.title ).toBe( "Three" );
+				expect( two.next.permalink ).toBe( "/posts/three/" );
+				expect( two.previous.title ).toBe( "One" );
+				expect( dateFormat( two.previous.date, "yyyy-MM-dd" ) ).toBe( "2024-01-01" );
+				expect( byFile( content, "posts/one.md" ).previous ).toBe( {} );
+				expect( byFile( content, "posts/one.md" ).next.title ).toBe( "Two" );
+				expect( byFile( content, "posts/three.md" ).next ).toBe( {} );
+			} );
+
+			it( "links other types in collection order, including paginated pages", () => {
+				expect( byFile( content, "about.md" ).previous ).toBe( {} );
+				expect( byFile( content, "about.md" ).next.title ).toBe( "Contact" );
+				expect( byFile( content, "contact.md" ).previous.title ).toBe( "About" );
+				expect( byFile( content, "plain.bxm" ).next.title ).toBe( "Widget" );
+				var items = content.collections.listing;
+				expect( items[ 1 ].next.permalink ).toBe( "/item/y/" );
+				expect( items[ 2 ].previous.permalink ).toBe( "/item/x/" );
+			} );
+
+			it( "gives documents excluded from collections empty structs and keeps author values", () => {
+				var hidden = byFile( content, "posts/hidden.md" );
+				expect( hidden.previous ).toBe( {} );
+				expect( hidden.next ).toBe( {} );
+				expect( byFile( content, "tags.bxm" ).next ).toBe( {} );
+				expect( byFile( content, "posts/three.md" ).previous ).toBe( "/custom/" );
+			} );
+
+			it( "uses final prefixed permalinks and absolute URLs", () => {
+				var site = loadSite( baseUrlRoots.absolute );
+				var posts = site.collections.post;
+				expect( posts[ 2 ].previous.permalink ).toBe( "/repo/posts/one/" );
+				expect( posts[ 2 ].previous.absoluteUrl ).toBe( "https://user.github.io/repo/posts/one/" );
+				expect( posts[ 2 ].next.permalink ).toBe( "/repo/posts/three/" );
+			} );
+		} );
 	}
 
 }

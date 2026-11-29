@@ -22,53 +22,26 @@ class {
 			}
 		}
 
-		var pages = expandPagination( templates, buildCollections( templates, global ), errors );
+		var taxonomies = config.taxonomies ?: [];
+		var builder    = new Collections();
+		var pending    = builder.addPendingTerms( buildCollections( templates, global, taxonomies ), templates );
+		var pages      = expandPagination( templates, pending, errors );
 		for ( var page in pages ) {
 			applyBaseUrl( page, config.pathPrefix ?: "", config.siteUrl ?: "" );
 		}
+		var collections = buildCollections( pages, global, taxonomies );
+		builder.linkNeighbours( pages, collections );
 
 		return {
 			templates   : pages,
-			collections : buildCollections( pages, global ),
+			collections : collections,
 			errors      : errors,
 			warnings    : warnings
 		};
 	}
 
-	function buildCollections( required array templates, required struct globalData ){
-		var collections = { "all" : [], "tags" : [], "byTag" : {}, "global" : globalData };
-		var members     = templates.filter( ( prc ) => !isExcluded( prc ) );
-
-		for ( var prc in members ) {
-			collections.all.append( prc );
-			var typeKey = lCase( trim( prc.type ?: "" ) );
-			if ( typeKey.len() ) {
-				if ( !collections.keyExists( typeKey ) ) {
-					collections[ typeKey ] = [];
-				}
-				collections[ typeKey ].append( prc );
-			}
-		}
-
-		if ( collections.keyExists( "post" ) ) {
-			collections.post = newestFirst( collections.post );
-		}
-
-		for ( var prc in newestFirst( members ) ) {
-			for ( var tag in tagList( prc ) ) {
-				if ( !collections.tags.findNoCase( tag ) ) {
-					collections.tags.append( tag );
-				}
-				var tagKey = slugify( tag );
-				if ( !collections.byTag.keyExists( tagKey ) ) {
-					collections.byTag[ tagKey ] = [];
-				}
-				collections.byTag[ tagKey ].append( prc );
-			}
-		}
-		collections.tags = collections.tags.sort( "textnocase" );
-
-		return collections;
+	function buildCollections( required array templates, required struct globalData, array taxonomies = [] ){
+		return new Collections().build( templates, globalData, taxonomies );
 	}
 
 	// Paged items are references to these same structs, so each struct is prefixed exactly once here.
@@ -161,7 +134,11 @@ class {
 			throw( type = "ssg.FrontMatterError", message = "type must be a single value, not a list or mapping" );
 		}
 
-		prc.content            = inFile.lCase().endsWith( ".bxm" ) ? parsed.body : markdown( parsed.body );
+		var isMarkdown         = !inFile.lCase().endsWith( ".bxm" );
+		prc.content            = isMarkdown ? markdown( parsed.body ) : parsed.body;
+		if ( !data.keyExists( "excerpt" ) ) {
+			prc.excerpt = excerptOf( parsed.body, prc.content, isMarkdown );
+		}
 		prc.date               = resolveDate( data, modified, inFile, warnings );
 		prc._explicitPermalink = data.keyExists( "permalink" ) && isSimpleValue( data.permalink ) && len( trim( data.permalink ) );
 
@@ -185,6 +162,19 @@ class {
 		prc.append( new Permalinks().resolve( inFile, meta ) );
 
 		return prc;
+	}
+
+	private function excerptOf( required string body, required string content, required boolean isMarkdown ){
+		var marker = body.find( "<!--more-->" );
+		if ( marker ) {
+			var before = body.left( marker - 1 );
+			return trim( isMarkdown ? markdown( before ) : before );
+		}
+		if ( !isMarkdown ) {
+			return "";
+		}
+		var found = content.reFind( "(?s)<p(\s[^>]*)?>.*?</p>", 1, true );
+		return found.pos[ 1 ] ? content.mid( found.pos[ 1 ], found.len[ 1 ] ) : "";
 	}
 
 	private function parseFile(
@@ -299,22 +289,6 @@ class {
 			return false;
 		}
 		return !( prc.type == "post" && dateCompare( prc.date, buildTime ) > 0 );
-	}
-
-	private function isExcluded( required struct prc ){
-		return ( prc.keyExists( "pagination" ) && !prc.keyExists( "paginationInfo" ) ) || ( isBoolean( prc.excludeFromCollections ) && prc.excludeFromCollections );
-	}
-
-	private function newestFirst( required array prcs ){
-		return duplicate( prcs, false ).sort( ( a, b ) => dateCompare( b.date, a.date ) );
-	}
-
-	private function tagList( required struct prc ){
-		if ( !prc.keyExists( "tags" ) ) {
-			return [];
-		}
-		var tags = isArray( prc.tags ) ? prc.tags : [ prc.tags ];
-		return tags.filter( ( tag ) => !isNull( tag ) && isSimpleValue( tag ) && len( trim( tag ) ) );
 	}
 
 	private function loadIncludes( required string root, required array errors, required array warnings ){

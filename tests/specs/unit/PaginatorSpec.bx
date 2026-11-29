@@ -171,11 +171,17 @@ class extends="testbox.system.BaseSpec" {
 				expect( links ).toInclude( "/item/y/" );
 				expect( links ).toInclude( "/hidden/x/" );
 				expect( links ).toInclude( "/tag/a/" );
-				expect( links ).notToInclude( "/tag/paged/" );
+				expect( links ).toInclude( "/tag/paged/" );
 				var pages = site.templates.filter( ( prc ) => prc.keyExists( "paginationInfo" ) );
-				expect( pages.len() ).toBe( 5 );
+				expect( pages.len() ).toBe( 6 );
 				pages.each( ( prc ) => expect( prc.keyExists( "pagination" ) && isStruct( prc.pagination ) ).toBeTrue( prc.permalink ) );
 				expect( site.templates.filter( ( prc ) => prc.keyExists( "pagination" ) && !prc.keyExists( "paginationInfo" ) ) ).toBeEmpty();
+			} );
+
+			it( "generates a tag page for every tag in the final collections.tags", () => {
+				var tagPages = site.templates.filter( ( prc ) => prc.inFile == "tags.bxm" );
+				expect( tagPages.map( ( prc ) => prc.tag ) ).toBe( site.collections.tags );
+				expect( site.collections.tags ).toBe( [ "a", "paged" ] );
 			} );
 
 			it( "records a pagination failure against the parent file and keeps the other templates", () => {

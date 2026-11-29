@@ -1,0 +1,169 @@
+class {
+
+	function build( required array templates, required struct globalData, array taxonomies = [] ){
+		var collections = { "all" : [], "tags" : [], "byTag" : {}, "global" : globalData };
+		var members     = templates.filter( ( prc ) => !isExcluded( prc ) );
+
+		for ( var prc in members ) {
+			collections.all.append( prc );
+			var typeKey = lCase( trim( prc.type ?: "" ) );
+			if ( typeKey.len() ) {
+				if ( !collections.keyExists( typeKey ) ) {
+					collections[ typeKey ] = [];
+				}
+				collections[ typeKey ].append( prc );
+			}
+		}
+
+		if ( collections.keyExists( "post" ) ) {
+			collections.post = newestFirst( collections.post );
+		}
+
+		var tagIndex      = index( members, ( prc ) => tagList( prc ) );
+		collections.tags  = tagIndex.terms;
+		collections.byTag = tagIndex.byTerm;
+
+		collections[ "taxonomies" ] = {};
+		for ( var name in taxonomies ) {
+			collections.taxonomies[ name ] = compareNoCase( name, "tags" ) == 0
+				? { "terms" : collections.tags, "byTerm" : collections.byTag }
+				: index( members, ( prc ) => termList( prc, name ) );
+		}
+
+		return collections;
+	}
+
+	// Pagination is expanded against collections built before expansion, where unexpanded parents are excluded.
+	// Their terms are added so that a page per term also covers terms only the generated pages will carry.
+	function addPendingTerms( required struct collections, required array templates ){
+		var paginator = new Paginator();
+		var pending   = templates.filter( ( prc ) => isUnexpanded( prc ) && !excludedByFlag( prc ) && producesPages( paginator, prc, collections ) );
+		for ( var prc in pending ) {
+			addTerms( collections.tags, tagList( prc ) );
+			for ( var name in collections.taxonomies ) {
+				if ( compareNoCase( name, "tags" ) != 0 ) {
+					addTerms( collections.taxonomies[ name ].terms, termList( prc, name ) );
+				}
+			}
+		}
+		collections.tags = collections.tags.sort( "textnocase" );
+		for ( var name in collections.taxonomies ) {
+			var taxonomy   = collections.taxonomies[ name ];
+			taxonomy.terms = compareNoCase( name, "tags" ) == 0 ? collections.tags : taxonomy.terms.sort( "textnocase" );
+		}
+		return collections;
+	}
+
+	function linkNeighbours( required array templates, required struct collections ){
+		var typeKeys = {};
+		for ( var prc in templates ) {
+			if ( !isExcluded( prc ) ) {
+				typeKeys[ lCase( trim( prc.type ?: "" ) ) ] = true;
+			}
+		}
+		for ( var typeKey in typeKeys ) {
+			if ( !typeKey.len() || !isArray( collections[ typeKey ] ?: "" ) ) {
+				continue;
+			}
+			var ordered = collections[ typeKey ];
+			var count   = ordered.len();
+			for ( var i = 1; i <= count; i++ ) {
+				var before = i > 1 ? linkTo( ordered[ i - 1 ] ) : {};
+				var after  = i < count ? linkTo( ordered[ i + 1 ] ) : {};
+				var isPost = typeKey == "post";
+				setOnce( ordered[ i ], "previous", isPost ? after : before );
+				setOnce( ordered[ i ], "next", isPost ? before : after );
+			}
+		}
+		for ( var prc in templates ) {
+			setOnce( prc, "previous", {} );
+			setOnce( prc, "next", {} );
+		}
+	}
+
+	private function index( required array members, required function termsOf ){
+		var terms  = [];
+		var byTerm = {};
+		for ( var prc in newestFirst( members ) ) {
+			for ( var term in termsOf( prc ) ) {
+				if ( !terms.findNoCase( term ) ) {
+					terms.append( term );
+				}
+				var termKey = slugify( term );
+				if ( !byTerm.keyExists( termKey ) ) {
+					byTerm[ termKey ] = [];
+				}
+				byTerm[ termKey ].append( prc );
+			}
+		}
+		return { "terms" : terms.sort( "textnocase" ), "byTerm" : byTerm };
+	}
+
+	private function addTerms( required array terms, required array additions ){
+		for ( var term in additions ) {
+			if ( !terms.findNoCase( term ) ) {
+				terms.append( term );
+			}
+		}
+	}
+
+	private function producesPages( required any paginator, required struct prc, required struct collections ){
+		try {
+			return paginator.resolveData( prc.pagination.data, collections ).len() > 0;
+		} catch ( any e ) {
+			return false;
+		}
+	}
+
+	private function linkTo( required struct prc ){
+		return {
+			"title"       : prc.title,
+			"permalink"   : prc.permalink,
+			"absoluteUrl" : prc.absoluteUrl ?: prc.permalink,
+			"date"        : prc.date
+		};
+	}
+
+	private function setOnce( required struct prc, required string key, required struct value ){
+		if ( !prc.keyExists( key ) ) {
+			prc[ key ] = value;
+		}
+	}
+
+	private function isUnexpanded( required struct prc ){
+		return prc.keyExists( "pagination" ) && !prc.keyExists( "paginationInfo" );
+	}
+
+	private function excludedByFlag( required struct prc ){
+		return isBoolean( prc.excludeFromCollections ) && prc.excludeFromCollections;
+	}
+
+	private function isExcluded( required struct prc ){
+		return isUnexpanded( prc ) || excludedByFlag( prc );
+	}
+
+	private function newestFirst( required array prcs ){
+		return duplicate( prcs, false ).sort( ( a, b ) => dateCompare( b.date, a.date ) );
+	}
+
+	private function tagList( required struct prc ){
+		if ( !prc.keyExists( "tags" ) ) {
+			return [];
+		}
+		var tags = isArray( prc.tags ) ? prc.tags : [ prc.tags ];
+		return tags.filter( ( tag ) => !isNull( tag ) && isSimpleValue( tag ) && len( trim( tag ) ) );
+	}
+
+	private function termList( required struct prc, required string key ){
+		if ( !prc.keyExists( key ) ) {
+			return [];
+		}
+		var value = prc[ key ];
+		if ( isArray( value ) && value.len() && isArray( value[ 1 ] ) ) {
+			value = value[ 1 ];
+		}
+		var terms = isArray( value ) ? value : [ value ];
+		return terms.filter( ( term ) => !isNull( term ) && isSimpleValue( term ) && len( trim( term ) ) );
+	}
+
+}

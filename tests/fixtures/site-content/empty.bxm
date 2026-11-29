@@ -1,0 +1,11 @@
+<!---
+title: Empty
+type: listing
+tags: [ghost]
+categories: [Ghost]
+permalink: /empty/{{item}}/
+pagination:
+  alias: item
+  data: collections.global.none
+--->
+<p>none</p>
