@@ -35,15 +35,20 @@ else
 	pass "specs: $SPEC_PASSED passed"
 fi
 
+# A module in the BoxLang home's modules/ wins over one of the same name in ./boxlang_modules,
+# so an installed boxlang-ssg would shadow this working tree. The CLI checks therefore run
+# under an empty BoxLang home, with every module coming from ./boxlang_modules.
 rm -rf "$SMOKE_DIR"
-mkdir -p "$SMOKE_DIR/boxlang_modules" || exit 1
+mkdir -p "$SMOKE_DIR/boxlang_modules" "$SMOKE_DIR/boxlang-home" || exit 1
+export BOXLANG_HOME="$SMOKE_DIR/boxlang-home"
 ln -s "$REPO_ROOT" "$SMOKE_DIR/boxlang_modules/ssg"
-if [[ -d "$REPO_ROOT/boxlang_modules" ]]; then
-	for entry in "$REPO_ROOT"/boxlang_modules/*/; do
-		[[ -d "$entry" ]] || continue
-		ln -s "${entry%/}" "$SMOKE_DIR/boxlang_modules/$( basename "$entry" )"
-	done
-fi
+for module in bx-yaml bx-markdown bx-jsoup; do
+	if [[ ! -d "$REPO_ROOT/boxlang_modules/$module" ]]; then
+		fail "setup: $module is not installed in ./boxlang_modules (install-bx-module $module --local)"
+		continue
+	fi
+	ln -s "$REPO_ROOT/boxlang_modules/$module" "$SMOKE_DIR/boxlang_modules/$module"
+done
 cd "$SMOKE_DIR" || exit 1
 
 HELP_OUT="$( boxlang module:ssg help 2>&1 )"
