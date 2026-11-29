@@ -112,6 +112,20 @@ class extends="testbox.system.BaseSpec" {
 				expect( directoryList( root & "/_site", true, "name" ) ).toBe( [ "keep.txt" ] );
 			} );
 
+			it( "reports a collision between pagination pages whose items slugify to the same value", () => {
+				var root = copyFixture( "build-bare", "build-pagecollision" );
+				directoryCreate( root & "/_data", true );
+				fileWrite( root & "/_data/names.json", "[ ""A B"", ""a-b"" ]" );
+				fileWrite( root & "/t.bxm", "<!---" & char( 10 ) & "permalink: /t/{{item}}/" & char( 10 ) & "pagination:" & char( 10 ) & "  alias: item" & char( 10 ) & "  data: collections.global.names" & char( 10 ) & "--->" & char( 10 ) & "<p>t</p>" & char( 10 ) );
+				var result = build( root );
+				expect( result.errors.len() ).toBe( 1 );
+				expect( result.errors[ 1 ].file ).toBe( "t.bxm" );
+				expect( result.errors[ 1 ].message ).toInclude( "t.bxm" );
+				expect( result.errors[ 1 ].message ).toInclude( "t/a-b/index.html" );
+				expect( result.written ).toBeEmpty();
+				expect( directoryExists( root & "/_site" ) ).toBeFalse();
+			} );
+
 			it( "builds a site whose folder path contains a space", () => {
 				var root   = copyFixture( "build-basic", "my site" );
 				var result = build( root );

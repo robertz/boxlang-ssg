@@ -26,7 +26,6 @@ class {
 		var pages = [];
 		for ( var i = 1; i <= chunks.len(); i++ ) {
 			var pagePrc = duplicate( prc );
-			pagePrc.delete( "pagination" );
 			pagePrc[ alias ] = chunks[ i ];
 			if ( isStruct( source ) && size == 1 ) {
 				var keyed = source[ chunks[ i ] ] ?: "";

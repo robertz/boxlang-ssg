@@ -126,14 +126,11 @@ class {
 		prc.date               = resolveDate( data, modified, inFile, warnings );
 		prc._explicitPermalink = data.keyExists( "permalink" ) && isSimpleValue( data.permalink ) && len( trim( data.permalink ) );
 
-		var sources = [ data ];
 		if ( includes.layouts.keyExists( prc.layout ) ) {
-			sources.append( includes.layouts[ prc.layout ] );
 			prc.append( duplicate( includes.layouts[ prc.layout ] ), false );
 		}
 		var viewKey = len( prc.view ) ? prc.view : prc.type;
 		if ( includes.views.keyExists( viewKey ) ) {
-			sources.append( includes.views[ viewKey ] );
 			prc.append( duplicate( includes.views[ viewKey ] ), false );
 		}
 		if ( !len( prc.view ) ) {
@@ -142,11 +139,8 @@ class {
 
 		var meta = {};
 		for ( var key in [ "permalink", "fileExt", "slug" ] ) {
-			for ( var source in sources ) {
-				if ( source.keyExists( key ) && isSimpleValue( source[ key ] ) && len( trim( source[ key ] ) ) ) {
-					meta[ key ] = source[ key ];
-					break;
-				}
+			if ( data.keyExists( key ) && isSimpleValue( data[ key ] ) ) {
+				meta[ key ] = data[ key ];
 			}
 		}
 		prc.append( new Permalinks().resolve( inFile, meta ) );
@@ -205,7 +199,7 @@ class {
 	}
 
 	private function isExcluded( required struct prc ){
-		return prc.keyExists( "pagination" ) || ( isBoolean( prc.excludeFromCollections ) && prc.excludeFromCollections );
+		return ( prc.keyExists( "pagination" ) && !prc.keyExists( "paginationInfo" ) ) || ( isBoolean( prc.excludeFromCollections ) && prc.excludeFromCollections );
 	}
 
 	private function newestFirst( required array prcs ){
