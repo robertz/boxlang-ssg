@@ -1,7 +1,7 @@
 {
     "name":"BoxLang SSG",
     "slug":"boxlang-ssg",
-    "version":"1.0.0",
+    "version":"1.1.0",
     "type":"boxlang-modules",
     "location":"forgeboxStorage",
     "homepage":"https://github.com/robertz/boxlang-ssg",

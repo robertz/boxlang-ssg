@@ -1,34 +1,28 @@
-<!---
-site:
-  domain: https://example.com
-  name: My awesome site
-  description: My site description
-  author: boxlang-ssg
---->
 <bx:output>
 <!doctype html>
 <html lang="en">
 <head>
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
-	<title>#len( prc.title ) ? prc.title & " - " & prc.site.name : prc.site.name#</title>
-	<meta name="description" content="#len( prc.description ) ? prc.description : prc.site.description#">
-	<meta name="author" content="#prc.site.author#">
+	<title>#len( prc.title ) ? prc.title & " - " & config.site.title : config.site.title#</title>
+	<meta name="description" content="#len( prc.description ) ? prc.description : config.site.description#">
+	<meta name="author" content="#config.site.author#">
+	<link rel="alternate" type="application/atom+xml" title="#xmlFormat( config.site.title )#" href="#relUrl( '/feed.xml' )#">
 	<link rel="stylesheet" href="https://unpkg.com/bootstrap@4.6.0/dist/css/bootstrap.min.css" crossorigin="anonymous">
 	<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.23.0/themes/prism-okaidia.min.css" integrity="sha512-mIs9kKbaw6JZFfSuo+MovjU+Ntggfoj8RwAmJbVXQ5mkAX5LlgETQEweFPI18humSPHymTb5iikEOKWF7I8ncQ==" crossorigin="anonymous" referrerpolicy="no-referrer" />
-	<link rel="stylesheet" href="/assets/css/site.css?v=#dateFormat(now(), "yyyy-MM-dd")#T#timeFormat(now(), "HH:mm:ss")#">
+	<link rel="stylesheet" href="#relUrl( '/assets/css/site.css' )#?v=#dateFormat(now(), "yyyy-MM-dd")#T#timeFormat(now(), "HH:mm:ss")#">
 </head>
 <body style="padding-top: 70px;">
 	<nav class="navbar fixed-top navbar-expand navbar-dark bg-dark">
 		<div class="container">
-			<a class="navbar-brand" href="/">#prc.site.name#</a>
+			<a class="navbar-brand" href="#relUrl( '/' )#">#config.site.title#</a>
 			<div class="collapse navbar-collapse" id="navbarSupportedContent">
 				<ul class="navbar-nav mr-auto">
 					<li class="nav-item">
-						<a class="nav-link" href="/">Home</a>
+						<a class="nav-link" href="#relUrl( '/' )#">Home</a>
 					</li>
 					<li class="nav-item">
-						<a class="nav-link" href="/jokes/">Jokes</a>
+						<a class="nav-link" href="#relUrl( '/jokes/' )#">Jokes</a>
 					</li>
 				</ul>
 			</div>
@@ -42,7 +36,7 @@ site:
 
 	<footer class="border-top py-3 mt-5">
 		<div class="container">
-			<small>#prc.site.author# &copy; 2020 - #dateFormat(now(), "yyyy")#</small>
+			<small>#config.site.author# &copy; 2020 - #dateFormat(now(), "yyyy")#</small>
 		</div>
 	</footer>
 

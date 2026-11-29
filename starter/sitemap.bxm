@@ -1,0 +1,20 @@
+<!---
+layout: none
+permalink: /sitemap.xml
+excludeFromCollections: true
+--->
+<!--- Search engines need absolute links: set baseUrl in ssg-config.json before publishing. --->
+<bx:script>
+	pages = collections.all.filter( ( page ) => page.fileExt == "html" && page.outFile != "404.html" );
+</bx:script>
+<bx:output>
+<?xml version="1.0" encoding="utf-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+	<bx:loop array="#pages#" item="page">
+	<url>
+		<loc>#xmlFormat( page.absoluteUrl )#</loc>
+		<lastmod>#dateTimeFormat( page.date, "yyyy-MM-dd" )#</lastmod>
+	</url>
+	</bx:loop>
+</urlset>
+</bx:output>

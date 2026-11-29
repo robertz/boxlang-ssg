@@ -4,6 +4,9 @@ layout: main
 --->
 <bx:output>
 <bx:loop array="#collections.post#" item="post">
-	<a href="#post.permalink#">#post.title#</a><br />
+	<div class="mb-4">
+		<a href="#post.permalink#" class="h5">#post.title#</a>
+		#post.excerpt#
+	</div>
 </bx:loop>
 </bx:output>

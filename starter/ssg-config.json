@@ -1,5 +1,12 @@
 {
 	"outputDir": "_site",
+	"//": "Set baseUrl to the public URL of the site, e.g. https://example.com/ or https://user.github.io/repo/, before publishing. Left empty, feed.xml and sitemap.xml contain root-relative links, which feed readers and search engines do not accept.",
+	"baseUrl": "",
+	"site": {
+		"title": "My awesome site",
+		"description": "My site description",
+		"author": "boxlang-ssg"
+	},
 	"passthru": [
 		"assets"
 	],
