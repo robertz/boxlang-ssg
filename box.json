@@ -3,6 +3,14 @@
     "slug":"boxlang-ssg",
     "version":"1.0.0",
     "type":"boxlang-modules",
+    "location":"forgeboxStorage",
+    "homepage":"https://github.com/robertz/boxlang-ssg",
+    "documentation":"https://github.com/robertz/boxlang-ssg#readme",
+    "repository":{
+        "type":"git",
+        "URL":"https://github.com/robertz/boxlang-ssg"
+    },
+    "bugs":"https://github.com/robertz/boxlang-ssg/issues",
     "shortDescription":"A static site generator for BoxLang, run from any site folder",
     "author":"Robert Zehnder",
     "license":[
