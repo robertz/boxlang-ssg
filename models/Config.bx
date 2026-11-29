@@ -1,0 +1,83 @@
+class {
+
+	function load( required string siteRoot ){
+		var root = trimTrailingSlash( createObject( "java", "java.io.File" ).init( siteRoot ).getAbsolutePath().replace( "\", "/", "all" ) );
+		var cfg  = {
+			outputDir : "_site",
+			passthru  : [],
+			ignore    : [],
+			minify    : false,
+			tidyHtml  : false
+		};
+
+		var configFile = root & "/ssg-config.json";
+		if ( fileExists( configFile ) ) {
+			var userConfig = "";
+			try {
+				userConfig = jsonDeserialize( fileRead( configFile, "utf-8" ) );
+			} catch ( any e ) {
+				throw( type = "ssg.ConfigError", message = "ssg-config.json is not valid JSON: " & e.message );
+			}
+			if ( !isStruct( userConfig ) ) {
+				throw( type = "ssg.ConfigError", message = "ssg-config.json must contain a JSON object" );
+			}
+			cfg.append( userConfig );
+		}
+
+		validateTypes( cfg );
+
+		var relative = cfg.outputDir.replace( "\", "/", "all" );
+		var absolute = relative.reFind( "^(/|[A-Za-z]:/)" ) > 0;
+		var outputPath = normalisePath( absolute ? relative : root & "/" & relative );
+		if ( outputPath == root || !outputPath.startsWith( root & "/" ) ) {
+			throw( type = "ssg.ConfigError", message = "ssg-config.json: outputDir ""#cfg.outputDir#"" must be a directory inside the site root" );
+		}
+
+		cfg.outputDir  = outputPath.mid( len( root ) + 2, len( outputPath ) );
+		cfg.siteRoot   = root;
+		cfg.outputPath = outputPath;
+		return cfg;
+	}
+
+	private function validateTypes( required struct cfg ){
+		if ( !isString( cfg.outputDir ) ) {
+			throw( type = "ssg.ConfigError", message = "ssg-config.json: outputDir must be a string" );
+		}
+		for ( var key in [ "passthru", "ignore" ] ) {
+			if ( !isArray( cfg[ key ] ) || cfg[ key ].some( ( item ) => !isString( item ) ) ) {
+				throw( type = "ssg.ConfigError", message = "ssg-config.json: #key# must be an array of strings" );
+			}
+		}
+		for ( var key in [ "minify", "tidyHtml" ] ) {
+			if ( !isInstanceOf( cfg[ key ], "java.lang.Boolean" ) ) {
+				throw( type = "ssg.ConfigError", message = "ssg-config.json: #key# must be true or false" );
+			}
+		}
+	}
+
+	private function isString( required any value ){
+		return isInstanceOf( value, "java.lang.String" );
+	}
+
+	private function normalisePath( required string path ){
+		var parts = [];
+		for ( var part in path.listToArray( "/" ) ) {
+			if ( part == "." ) {
+				continue;
+			}
+			if ( part == ".." ) {
+				if ( parts.len() ) {
+					parts.deleteAt( parts.len() );
+				}
+				continue;
+			}
+			parts.append( part );
+		}
+		return "/" & parts.toList( "/" );
+	}
+
+	private function trimTrailingSlash( required string path ){
+		return path.reReplace( "/+$", "" );
+	}
+
+}
