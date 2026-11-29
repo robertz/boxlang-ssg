@@ -1,27 +1,269 @@
 class {
 
+	variables.dependencies = [
+		{ module : "bx-yaml", function : "yamlDeserialize" },
+		{ module : "bx-markdown", function : "markdown" },
+		{ module : "bx-jsoup", function : "htmlParse" }
+	];
+
 	function run( required array args ){
 		if ( !args.len() ) {
 			printUsage();
 			return 1;
 		}
 
-		switch ( args[ 1 ] ) {
+		try {
+			var parsed = parse( args );
+		} catch ( any e ) {
+			if ( e.type != "ssg.UsageError" ) {
+				rethrow;
+			}
+			out( e.message );
+			printUsage();
+			return 1;
+		}
+
+		switch ( parsed.command ) {
 			case "help":
 				printUsage();
 				return 0;
+			case "init":
+				return runInit( parsed );
+			case "build":
+				return runBuild( parsed );
+			case "serve":
+				out( "serve is not implemented yet" );
+				return 1;
+			case "list":
+				return runList( parsed );
+			case "clean":
+				return runClean( parsed );
+			case "":
+				printUsage();
+				return 1;
 			default:
-				println( "Unknown command: " & args[ 1 ] );
+				out( "Unknown command: " & parsed.command );
 				printUsage();
 				return 1;
 		}
 	}
 
+	function parse( required array args ){
+		var parsed = {
+			command    : "",
+			positional : [],
+			options    : { source : "", verbose : false, drafts : false, port : 8080 }
+		};
+
+		var i = 1;
+		while ( i <= args.len() ) {
+			var token = args[ i ];
+			switch ( token ) {
+				case "--verbose":
+					parsed.options.verbose = true;
+					break;
+				case "--drafts":
+					parsed.options.drafts = true;
+					break;
+				case "--source":
+					parsed.options.source = flagValue( args, i );
+					i++;
+					break;
+				case "--port":
+					var port = flagValue( args, i );
+					if ( !reFind( "^[0-9]+$", port ) || val( port ) < 1 ) {
+						throw( type = "ssg.UsageError", message = "--port must be a positive integer, got ""#port#""" );
+					}
+					parsed.options.port = val( port );
+					i++;
+					break;
+				default:
+					if ( token.startsWith( "-" ) ) {
+						throw( type = "ssg.UsageError", message = "Unknown option: " & token );
+					}
+					if ( !len( parsed.command ) ) {
+						parsed.command = token;
+					} else {
+						parsed.positional.append( token );
+					}
+			}
+			i++;
+		}
+
+		return parsed;
+	}
+
+	function missingDependencies(){
+		var available = getFunctionList();
+		return variables.dependencies
+			.filter( ( dependency ) => !available.keyExists( dependency.function ) )
+			.map( ( dependency ) => dependency.module );
+	}
+
+	private function flagValue( required array args, required numeric index ){
+		if ( index >= args.len() || args[ index + 1 ].startsWith( "--" ) ) {
+			throw( type = "ssg.UsageError", message = "#args[ index ]# needs a value" );
+		}
+		return args[ index + 1 ];
+	}
+
+	private function runInit( required struct parsed ){
+		if ( parsed.positional.len() > 1 ) {
+			out( "init takes at most one directory" );
+			printUsage();
+			return 1;
+		}
+
+		var target = absolutePath( parsed.positional.len() ? parsed.positional[ 1 ] : "." );
+		if ( fileExists( target & "/ssg-config.json" ) ) {
+			out( "#target#/ssg-config.json already exists; nothing copied" );
+			return 1;
+		}
+		if ( fileExists( target ) ) {
+			out( "#target# is a file, not a directory" );
+			return 1;
+		}
+
+		var starter = absolutePath( getDirectoryFromPath( getCurrentTemplatePath() ) & "../starter" );
+		var copied  = 0;
+		for ( var source in directoryList( starter, true, "path", "", "text", "file" ) ) {
+			var relative = source.replace( "\", "/", "all" ).mid( len( starter ) + 2, len( source ) );
+			// a developer may have built starter/ in place; its output is not part of the starter
+			if ( relative.startsWith( "_site/" ) ) {
+				continue;
+			}
+			var destination = target & "/" & relative;
+			if ( fileExists( destination ) ) {
+				out( "Skipped #relative# (already exists)" );
+				continue;
+			}
+			directoryCreate( getDirectoryFromPath( destination ), true, true );
+			fileCopy( source, destination );
+			copied++;
+		}
+
+		out( "Created a site in #target# (#copied# files)" );
+		return 0;
+	}
+
+	private function runBuild( required struct parsed ){
+		var missing = missingDependencies();
+		if ( missing.len() ) {
+			out( "Missing required BoxLang modules: " & missing.toList( ", " ) );
+			out( "Install them with: install-bx-module " & missing.toList( " " ) );
+			return 2;
+		}
+
+		var siteRoot = resolveSiteRoot( parsed.options );
+		if ( !directoryExists( siteRoot ) ) {
+			out( "Source directory does not exist: " & siteRoot );
+			return 1;
+		}
+
+		var started = getTickCount();
+		var result  = new Builder().build( siteRoot, parsed.options );
+
+		printProblems( result.warnings );
+		printProblems( result.errors );
+		if ( result.errors.len() ) {
+			out( "Build failed with #result.errors.len()# error(s)" );
+			return 2;
+		}
+
+		if ( parsed.options.verbose ) {
+			for ( var path in result.written ) {
+				out( path );
+			}
+		}
+		out( "Built #result.written.len()# files in #getTickCount() - started# ms" );
+		return 0;
+	}
+
+	private function runList( required struct parsed ){
+		var siteRoot = resolveSiteRoot( parsed.options );
+		if ( !directoryExists( siteRoot ) ) {
+			out( "Source directory does not exist: " & siteRoot );
+			return 1;
+		}
+
+		try {
+			var config = new Config().load( siteRoot );
+		} catch ( any e ) {
+			if ( e.type != "ssg.ConfigError" ) {
+				rethrow;
+			}
+			printProblems( [ { file : "ssg-config.json", message : e.message } ] );
+			return 2;
+		}
+
+		for ( var path in new Discovery().find( config ) ) {
+			out( path );
+		}
+		return 0;
+	}
+
+	private function runClean( required struct parsed ){
+		var siteRoot = resolveSiteRoot( parsed.options );
+		if ( !directoryExists( siteRoot ) ) {
+			out( "Source directory does not exist: " & siteRoot );
+			return 1;
+		}
+
+		try {
+			new Builder().clean( siteRoot );
+		} catch ( any e ) {
+			if ( e.type != "ssg.ConfigError" ) {
+				rethrow;
+			}
+			printProblems( [ { file : "ssg-config.json", message : e.message } ] );
+			return 2;
+		}
+		return 0;
+	}
+
+	private function resolveSiteRoot( required struct options ){
+		return absolutePath( len( options.source ) ? options.source : "." );
+	}
+
+	private function absolutePath( required string path ){
+		return createObject( "java", "java.io.File" )
+			.init( path )
+			.toPath()
+			.toAbsolutePath()
+			.normalize()
+			.toString()
+			.replace( "\", "/", "all" )
+			.reReplace( "(.)/+$", "\1" );
+	}
+
+	private function printProblems( required array problems ){
+		for ( var problem in problems ) {
+			var prefix  = problem.file & ": ";
+			var message = problem.message.startsWith( prefix ) ? problem.message.mid( len( prefix ) + 1, len( problem.message ) ) : problem.message;
+			out( prefix & message );
+		}
+	}
+
 	private function printUsage(){
-		println( "Usage: boxlang module:ssg <command> [options]" );
-		println( "" );
-		println( "Commands:" );
-		println( "  help    Show this message" );
+		out( "Usage: boxlang module:ssg <command> [options]" );
+		out( "" );
+		out( "Commands:" );
+		out( "  init [dir]   Copy the starter site into dir (default: current directory)" );
+		out( "  build        Build the site into its outputDir" );
+		out( "  serve        Build, serve and rebuild on change" );
+		out( "  list         List the documents that would be built" );
+		out( "  clean        Delete the outputDir" );
+		out( "  help         Show this message" );
+		out( "" );
+		out( "Options:" );
+		out( "  --source <dir>   Site root (default: current directory)" );
+		out( "  --verbose        List every file written" );
+		out( "  --drafts         Include unpublished and future-dated posts" );
+		out( "  --port <n>       Port for serve (default: 8080)" );
+	}
+
+	private function out( required string line ){
+		println( line );
 	}
 
 }
