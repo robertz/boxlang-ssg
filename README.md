@@ -381,7 +381,7 @@ A path without a leading `/` gets one. An argument that already has a scheme (`h
 
 Drafts (unless `--drafts`), documents with `excludeFromCollections: true`, and the template of a paginated document are not in any collection. The pages that pagination generates are.
 
-Pagination over `collections.tags` (or a taxonomy's `terms`) also produces pages for the tags carried by paginated documents, so every tag in the final `collections.tags` gets its page. Tags that only arrive through pagination data itself (the struct values merged into each page with `size: 1`) are not known at that point and may not get a page.
+Pagination over `collections.tags` (or a taxonomy's `terms`) produces exactly one page per tag in the final `collections.tags` (or term in the final `terms`), including tags carried by paginated documents and tags that arrive through pagination data itself (the struct values merged into each page with `size: 1`). For those, the paginated templates are expanded a second time; if the pages of that second expansion add yet more terms, the build prints a warning naming the template and the terms that have no page.
 
 ### Taxonomies
 
@@ -520,7 +520,7 @@ Reserved names:
 
 - `siteRoot`, `outputPath` and `__ssg` are set by the generator and overwrite a key of the same name in the file.
 - `siteUrl` and `pathPrefix`: when the file does not define them, `config.siteUrl` and `config.pathPrefix` hold the values derived from `baseUrl`. When it does, they are kept exactly as written, whatever `baseUrl` is; links, `relUrl()`, `absUrl()` and `prc.absoluteUrl` still use the values derived from `baseUrl`.
-- Collection names: `collections.all`, `collections.tags`, `collections.byTag` and `collections.global` are built in; do not use `all`, `tags`, `byTag` or `global` as a document type.
+- Collection names: `collections.all`, `collections.tags`, `collections.byTag` and `collections.global` are built in. A document whose `type` is `all`, `tags`, `byTag` or `global` (in any case) fails the build naming the document.
 - `taxonomies` as a document type: with no `taxonomies` configured, `collections.taxonomies` is the collection of documents of that type, as in 1.0. With `taxonomies` configured, a document of type `taxonomies` fails the build naming the document.
 
 ### Feed and sitemap

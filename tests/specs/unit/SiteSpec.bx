@@ -652,6 +652,119 @@ class extends="testbox.system.BaseSpec" {
 				expect( posts[ 2 ].next.permalink ).toBe( "/repo/posts/three/" );
 			} );
 		} );
+
+		describe( "Site.load term pages cover the final terms", () => {
+			it( "builds a tag page for a tag carried only by a paginated page in a site with a document type named taxonomies", () => {
+				var nl     = char( 10 );
+				var loader = prepareMock( new models.Site() );
+				loader.$( "newPaginator", new models.Paginator() );
+				var siteRoot = writeSite( "site-gap-taxtype-tags", {
+					"_data/items.json" : "[ ""x"", ""y"" ]",
+					"a.md"             : "---" & nl & "title: A" & nl & "type: taxonomies" & nl & "---" & nl & "x" & nl,
+					"listing.bxm"      : "<!---" & nl & "title: Listing" & nl & "tags: [paged]" & nl & "permalink: /item/{{item}}/" & nl & "pagination:" & nl & "  alias: item" & nl & "  data: collections.global.items" & nl & "--->" & nl & "<p>item</p>",
+					"tags.bxm"         : "<!---" & nl & "title: Tag" & nl & "excludeFromCollections: true" & nl & "permalink: /tag/{{tag}}/" & nl & "pagination:" & nl & "  alias: tag" & nl & "  data: collections.tags" & nl & "--->" & nl & "<p>tag</p>"
+				} );
+				var site = loader.load( new models.Config().load( siteRoot ), { source: "", verbose: false, drafts: false, port: 8080 } );
+				expect( site.errors ).toBeEmpty();
+				expect( loader.$count( "newPaginator" ) ).toBe( 1 );
+				expect( site.collections.tags ).toBe( [ "paged" ] );
+				var tagPages = site.templates.filter( ( prc ) => prc.inFile == "tags.bxm" );
+				expect( tagPages.map( ( prc ) => prc.tag ) ).toBe( site.collections.tags );
+				expect( isArray( site.collections.taxonomies ) ).toBeTrue();
+				expect( files( site.collections.taxonomies ) ).toBe( [ "a.md" ] );
+			} );
+
+			// Invariant: for every paginated template over collections.tags (or collections.taxonomies.<name>.terms),
+			// the generated pages cover exactly the final collections.tags (or that taxonomy's final terms).
+			it( "builds exactly one page per final tag and term when pagination data entries set their own tags and terms", () => {
+				var nl     = char( 10 );
+				var people = { "ann" : { "title" : "Ann", "tags" : [ "red" ], "categories" : [ "staff" ] }, "bob" : { "title" : "Bob", "tags" : [ "blue", "red" ], "categories" : [ "guest" ] } };
+				var loader = prepareMock( new models.Site() );
+				loader.$( "newPaginator", new models.Paginator() );
+				var siteRoot = writeSite( "site-gap-entry-tags", {
+					"ssg-config.json"   : "{ ""taxonomies"": [ ""categories"" ] }",
+					"_data/people.json" : jsonSerialize( people ),
+					"post.md"           : "---" & nl & "title: Post" & nl & "type: post" & nl & "date: 2024-01-01" & nl & "tags: [green]" & nl & "categories: [news]" & nl & "---" & nl & "x" & nl,
+					"person.bxm"        : "<!---" & nl & "title: Person" & nl & "type: person" & nl & "tags: [stale]" & nl & "categories: [old]" & nl & "permalink: /person/{{key}}/" & nl & "pagination:" & nl & "  alias: key" & nl & "  size: 1" & nl & "  data: collections.global.people" & nl & "--->" & nl & "<p>person</p>",
+					"tags.bxm"          : "<!---" & nl & "title: Tag" & nl & "excludeFromCollections: true" & nl & "permalink: /tag/{{tag}}/" & nl & "pagination:" & nl & "  alias: tag" & nl & "  data: collections.tags" & nl & "--->" & nl & "<p>tag</p>",
+					"categories.bxm"    : "<!---" & nl & "title: Category" & nl & "excludeFromCollections: true" & nl & "permalink: /category/{{cat}}/" & nl & "pagination:" & nl & "  alias: cat" & nl & "  data: collections.taxonomies.categories.terms" & nl & "--->" & nl & "<p>cat</p>"
+				} );
+				var site = loader.load( new models.Config().load( siteRoot ), { source: "", verbose: false, drafts: false, port: 8080 } );
+				expect( site.errors ).toBeEmpty();
+				expect( site.warnings ).toBeEmpty();
+				expect( site.collections.tags ).toBe( [ "blue", "green", "red" ] );
+				expect( site.templates.filter( ( prc ) => prc.inFile == "tags.bxm" ).map( ( prc ) => prc.tag ) ).toBe( site.collections.tags );
+				expect( site.collections.taxonomies.categories.terms ).toBe( [ "guest", "news", "staff" ] );
+				expect( site.templates.filter( ( prc ) => prc.inFile == "categories.bxm" ).map( ( prc ) => prc.cat ) ).toBe( site.collections.taxonomies.categories.terms );
+				expect( site.templates.filter( ( prc ) => prc.inFile == "tags.bxm" ).map( ( prc ) => prc.permalink ) ).toBe( [ "/tag/blue/", "/tag/green/", "/tag/red/" ] );
+				expect( files( site.collections.byTag.red ) ).toBe( [ "person.bxm", "person.bxm" ] );
+				expect( loader.$count( "newPaginator" ) ).toBe( 2 );
+			} );
+
+			it( "expands pagination once when the expansion already covered the final tags and terms", () => {
+				var loader = prepareMock( new models.Site() );
+				loader.$( "newPaginator", new models.Paginator() );
+				var site = loader.load( new models.Config().load( expandPath( "/tests/fixtures/site-content" ) ), { source: "", verbose: false, drafts: false, port: 8080 } );
+				expect( site.errors ).toBeEmpty();
+				expect( site.collections.tags ).toBe( [ "paged", "t1" ] );
+				expect( loader.$count( "newPaginator" ) ).toBe( 1 );
+			} );
+
+			it( "stops after the second expansion and warns once per template whose pages still miss terms", () => {
+				var nl     = char( 10 );
+				var loader = prepareMock( new models.Site() );
+				loader.$( "newPaginator", new models.Paginator() );
+				var siteRoot = writeSite( "site-gap-chain", {
+					"ssg-config.json"   : "{ ""taxonomies"": [ ""categories"" ] }",
+					"_data/people.json" : jsonSerialize( { "ann" : { "title" : "Ann", "tags" : [ "red" ] } } ),
+					"post.md"           : "---" & nl & "title: Post" & nl & "tags: [green]" & nl & "categories: [news]" & nl & "---" & nl & "x" & nl,
+					"person.bxm"        : "<!---" & nl & "title: Person" & nl & "permalink: /person/{{key}}/" & nl & "pagination:" & nl & "  alias: key" & nl & "  data: collections.global.people" & nl & "--->" & nl & "<p>person</p>",
+					"bytag.bxm"         : "<!---" & nl & "title: By tag" & nl & "permalink: /by-tag/{{categories}}/" & nl & "pagination:" & nl & "  alias: categories" & nl & "  data: collections.tags" & nl & "--->" & nl & "<p>by tag</p>",
+					"categories.bxm"    : "<!---" & nl & "title: Category" & nl & "excludeFromCollections: true" & nl & "permalink: /category/{{cat}}/" & nl & "pagination:" & nl & "  alias: cat" & nl & "  data: collections.taxonomies.categories.terms" & nl & "--->" & nl & "<p>cat</p>"
+				} );
+				var site = loader.load( new models.Config().load( siteRoot ), { source: "", verbose: false, drafts: false, port: 8080 } );
+				expect( site.errors ).toBeEmpty();
+				expect( loader.$count( "newPaginator" ) ).toBe( 2 );
+				expect( site.collections.taxonomies.categories.terms ).toBe( [ "green", "news", "red" ] );
+				expect( site.templates.filter( ( prc ) => prc.inFile == "categories.bxm" ).map( ( prc ) => prc.cat ) ).toBe( [ "green", "news" ] );
+				expect( site.warnings.len() ).toBe( 1 );
+				expect( site.warnings[ 1 ].file ).toBe( "categories.bxm" );
+				expect( site.warnings[ 1 ].message ).toBe( "pagination over collections.taxonomies.categories.terms has no page for: red" );
+			} );
+		} );
+
+		describe( "Site.load reserved document types", () => {
+			it( "reports a document whose type is all, tags, byTag or global, in any case, and keeps those collections intact", () => {
+				var nl    = char( 10 );
+				var types = { "all.md" : "all", "tags.md" : "tags", "bytag.md" : "byTag", "global.md" : "global", "mixed.md" : " Tags " };
+				var pages = { "_data/info.json" : "{ ""answer"": 42 }", "good.md" : "---" & nl & "title: Good" & nl & "tags: [x]" & nl & "---" & nl & "x" & nl };
+				for ( var name in types ) {
+					pages[ name ] = "---" & nl & "title: Bad" & nl & "type: """ & types[ name ] & """" & nl & "tags: [y]" & nl & "---" & nl & "x" & nl;
+				}
+				var siteRoot = writeSite( "site-reserved-types", pages );
+				var site     = loadSite( siteRoot );
+				var byName   = {};
+				for ( var e in site.errors ) {
+					byName[ e.file ] = e.message;
+				}
+				expect( site.errors.len() ).toBe( 5 );
+				expect( byName[ "all.md" ] ).toBe( "type ""all"" is reserved for collections.all; use another type" );
+				expect( byName[ "tags.md" ] ).toBe( "type ""tags"" is reserved for collections.tags; use another type" );
+				expect( byName[ "bytag.md" ] ).toBe( "type ""byTag"" is reserved for collections.byTag; use another type" );
+				expect( byName[ "global.md" ] ).toBe( "type ""global"" is reserved for collections.global; use another type" );
+				expect( byName[ "mixed.md" ] ).toBe( "type ""Tags"" is reserved for collections.tags; use another type" );
+				expect( files( site.templates ) ).toBe( [ "good.md" ] );
+				expect( site.collections.tags ).toBe( [ "x" ] );
+				expect( files( site.collections.all ) ).toBe( [ "good.md" ] );
+				expect( site.collections.byTag.keyArray() ).toBe( [ "x" ] );
+				expect( site.collections.global.info.answer ).toBe( 42 );
+
+				var built = new models.Builder().build( siteRoot, { source : "", verbose : false, drafts : false, port : 8080 } );
+				expect( built.errors.len() ).toBe( 5 );
+				expect( built.written ).toBeEmpty();
+				expect( directoryExists( siteRoot & "/_site" ) ? directoryList( siteRoot & "/_site", true ) : [] ).toBeEmpty();
+			} );
+		} );
 	}
 
 }
