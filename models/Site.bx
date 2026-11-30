@@ -18,6 +18,12 @@ class {
 				if ( !prc.isEmpty() && taxonomies.len() && lCase( trim( prc.type ) ) == "taxonomies" ) {
 					throw( type = "ssg.ConfigError", message = "type ""taxonomies"" is reserved for collections.taxonomies while taxonomies are configured in ssg-config.json; use another type" );
 				}
+				if ( !prc.isEmpty() ) {
+					var reserved = [ "all", "tags", "byTag", "global" ].filter( ( key ) => compareNoCase( key, trim( prc.type ) ) == 0 );
+					if ( reserved.len() ) {
+						throw( type = "ssg.ConfigError", message = "type ""#trim( prc.type )#"" is reserved for collections.#reserved[ 1 ]#; use another type" );
+					}
+				}
 				if ( !prc.isEmpty() && isIncluded( prc, options, buildTime ) ) {
 					templates.append( prc );
 				}
@@ -26,13 +32,23 @@ class {
 			}
 		}
 
-		var builder    = new Collections();
-		var pending    = builder.addPendingTerms( buildCollections( templates, global, taxonomies ), templates );
-		var pages      = expandPagination( templates, pending, errors );
+		// Pagination data entries can carry terms that no collection held before expansion, so when the final
+		// terms differ from those expanded against, the paginated templates are expanded once more against them.
+		var builder     = new Collections();
+		var used        = builder.addPendingTerms( buildCollections( templates, global, taxonomies ), templates );
+		var expansion   = expandPagination( templates, used );
+		var collections = buildCollections( expansion.pages, global, taxonomies );
+		if ( !builder.sameTerms( used, collections ) ) {
+			used        = builder.withTermsOf( used, collections );
+			expansion   = expandPagination( templates, used );
+			collections = buildCollections( expansion.pages, global, taxonomies );
+			warnings.append( builder.uncoveredTerms( templates, used, collections ), true );
+		}
+		errors.append( expansion.errors, true );
+		var pages = expansion.pages;
 		for ( var page in pages ) {
 			applyBaseUrl( page, config.__ssg.pathPrefix ?: "", config.__ssg.siteUrl ?: "" );
 		}
-		var collections = buildCollections( pages, global, taxonomies );
 		builder.linkNeighbours( pages, collections );
 
 		return {
@@ -71,9 +87,14 @@ class {
 		}
 	}
 
-	private function expandPagination( required array templates, required struct collections, required array errors ){
-		var paginator = new Paginator();
+	private function newPaginator(){
+		return new Paginator();
+	}
+
+	private function expandPagination( required array templates, required struct collections ){
+		var paginator = newPaginator();
 		var expanded  = [];
+		var errors    = [];
 		for ( var prc in templates ) {
 			if ( !prc.keyExists( "pagination" ) ) {
 				expanded.append( prc );
@@ -88,7 +109,7 @@ class {
 				errors.append( { file : prc.inFile, message : e.message } );
 			}
 		}
-		return expanded;
+		return { pages : expanded, errors : errors };
 	}
 
 	private function buildPrc(

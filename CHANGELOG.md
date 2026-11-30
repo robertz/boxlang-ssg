@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.1
+
+### Fixed
+
+- A site with a document type named `taxonomies` and no `taxonomies` configured now also gets a tag page for a tag carried only by pages that pagination generates.
+- Tags and taxonomy terms that come from pagination data entries (the struct values merged into each page with `size: 1`) now get their page: when the final terms differ from those pagination was expanded against, the paginated templates are expanded once more. If pages from that second expansion add yet more terms, the build prints a warning naming the template and the terms without a page.
+- A document whose `type` is `all`, `tags`, `byTag` or `global` (in any case) fails the build naming the document, instead of corrupting that collection.
+
+A site with a document of type `all`, `tags`, `byTag` or `global` now fails the build; it previously built with that collection corrupted. Give the document another type.
+
 ## 1.1.0
 
 ### Added

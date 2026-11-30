@@ -41,24 +41,62 @@ class {
 	// Their terms are added so that a page per term also covers terms only the generated pages will carry.
 	function addPendingTerms( required struct collections, required array templates ){
 		var paginator = new Paginator();
-		if ( !isStruct( collections.taxonomies ) ) {
-			return collections;
-		}
+		var named     = configuredTaxonomies( collections );
 		var pending   = templates.filter( ( prc ) => isUnexpanded( prc ) && !excludedByFlag( prc ) && producesPages( paginator, prc, collections ) );
 		for ( var prc in pending ) {
 			addTerms( collections.tags, tagList( prc ) );
-			for ( var name in collections.taxonomies ) {
+			for ( var name in named ) {
 				if ( compareNoCase( name, "tags" ) != 0 ) {
 					addTerms( collections.taxonomies[ name ].terms, termList( prc, name ) );
 				}
 			}
 		}
 		collections.tags = collections.tags.sort( "textnocase" );
-		for ( var name in collections.taxonomies ) {
+		for ( var name in named ) {
 			var taxonomy   = collections.taxonomies[ name ];
 			taxonomy.terms = compareNoCase( name, "tags" ) == 0 ? collections.tags : taxonomy.terms.sort( "textnocase" );
 		}
 		return collections;
+	}
+
+	function sameTerms( required struct used, required struct final ){
+		var before = termSets( used );
+		var after  = termSets( final );
+		for ( var path in after ) {
+			if ( !before.keyExists( path ) || !sameList( before[ path ], after[ path ] ) ) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	function withTermsOf( required struct collections, required struct final ){
+		collections.tags = duplicate( final.tags, false );
+		for ( var name in configuredTaxonomies( collections ) ) {
+			collections.taxonomies[ name ].terms = compareNoCase( name, "tags" ) == 0
+				? collections.tags
+				: duplicate( final.taxonomies[ name ].terms, false );
+		}
+		return collections;
+	}
+
+	// Terms that only the pages of the last expansion added have no page; a further expansion could add more again.
+	function uncoveredTerms( required array templates, required struct used, required struct final ){
+		var before   = termSets( used );
+		var after    = termSets( final );
+		var warnings = [];
+		for ( var prc in templates ) {
+			var dataRef = isStruct( prc.pagination ?: "" ) ? ( prc.pagination.data ?: "" ) : "";
+			if ( !isSimpleValue( dataRef ) || !after.keyExists( lCase( trim( dataRef ) ) ) ) {
+				continue;
+			}
+			var path    = lCase( trim( dataRef ) );
+			var missing = after[ path ].filter( ( term ) => !before[ path ].findNoCase( term ) );
+			if ( missing.len() ) {
+				warnings.append( { file : prc.inFile, message : "pagination over #trim( dataRef )# has no page for: #missing.toList( ", " )#" } );
+			}
+		}
+		return warnings;
 	}
 
 	function linkNeighbours( required array templates, required struct collections ){
@@ -112,6 +150,31 @@ class {
 				terms.append( term );
 			}
 		}
+	}
+
+	private function configuredTaxonomies( required struct collections ){
+		return isStruct( collections.taxonomies ) ? collections.taxonomies.keyArray() : [];
+	}
+
+	private function termSets( required struct collections ){
+		var sets = { "collections.tags" : collections.tags };
+		for ( var name in configuredTaxonomies( collections ) ) {
+			sets[ "collections.taxonomies." & lCase( name ) & ".terms" ] = collections.taxonomies[ name ].terms;
+		}
+		return sets;
+	}
+
+	// Terms are deduplicated case-insensitively, so a difference only in case is the same term
+	private function sameList( required array a, required array b ){
+		if ( a.len() != b.len() ) {
+			return false;
+		}
+		for ( var i = 1; i <= a.len(); i++ ) {
+			if ( compareNoCase( a[ i ], b[ i ] ) != 0 ) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	private function producesPages( required any paginator, required struct prc, required struct collections ){
