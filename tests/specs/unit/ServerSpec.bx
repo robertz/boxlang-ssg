@@ -28,13 +28,6 @@ class extends="testbox.system.BaseSpec" {
 		return site;
 	}
 
-	private function freePort(){
-		var socket = createObject( "java", "java.net.ServerSocket" ).init( 0 );
-		var port   = socket.getLocalPort();
-		socket.close();
-		return port;
-	}
-
 	private function fetch( required numeric port, required string path ){
 		var connection = createObject( "java", "java.net.URI" ).create( "http://127.0.0.1:#port##path#" ).toURL().openConnection();
 		connection.setInstanceFollowRedirects( false );
@@ -62,8 +55,8 @@ class extends="testbox.system.BaseSpec" {
 		describe( "Server", () => {
 			it( "start serves files, folder indexes and content types from the output directory", () => {
 				var site = builtSite( "files" );
-				var port = freePort();
-				var httpServer = new models.Server().start( site & "/_site", port, false );
+				var httpServer = new models.Server().start( site & "/_site", 0, false );
+				var port = httpServer.getAddress().getPort();
 				try {
 					var home = fetch( port, "/" );
 					expect( home.status ).toBe( 200 );
@@ -85,8 +78,8 @@ class extends="testbox.system.BaseSpec" {
 
 			it( "start redirects a folder URL without a trailing slash", () => {
 				var site = builtSite( "redirect" );
-				var port = freePort();
-				var httpServer = new models.Server().start( site & "/_site", port, false );
+				var httpServer = new models.Server().start( site & "/_site", 0, false );
+				var port = httpServer.getAddress().getPort();
 				try {
 					var response = fetch( port, "/about" );
 					expect( response.status ).toBe( 301 );
@@ -98,8 +91,8 @@ class extends="testbox.system.BaseSpec" {
 
 			it( "start answers a missing page with the site's 404.html and status 404", () => {
 				var site = builtSite( "missing" );
-				var port = freePort();
-				var httpServer = new models.Server().start( site & "/_site", port, false );
+				var httpServer = new models.Server().start( site & "/_site", 0, false );
+				var port = httpServer.getAddress().getPort();
 				try {
 					var response = fetch( port, "/no/such/page/" );
 					expect( response.status ).toBe( 404 );
@@ -118,8 +111,8 @@ class extends="testbox.system.BaseSpec" {
 			it( "start never serves a file outside the output directory", () => {
 				var site = builtSite( "escape" );
 				fileWrite( site & "/secret.txt", "do not serve" );
-				var port = freePort();
-				var httpServer = new models.Server().start( site & "/_site", port, false );
+				var httpServer = new models.Server().start( site & "/_site", 0, false );
+				var port = httpServer.getAddress().getPort();
 				try {
 					for ( var path in [ "/%2e%2e/secret.txt", "/assets/%2e%2e/%2e%2e/secret.txt", "/..%2fsecret.txt" ] ) {
 						var response = fetch( port, path );
@@ -131,13 +124,14 @@ class extends="testbox.system.BaseSpec" {
 				}
 			} );
 
-			it( "start listens on 127.0.0.1 only", () => {
+			it( "start listens on 127.0.0.1 only, on a port the system chooses when given port 0", () => {
 				var site = builtSite( "bind" );
-				var port = freePort();
-				var httpServer = new models.Server().start( site & "/_site", port, false );
+				var httpServer = new models.Server().start( site & "/_site", 0, false );
+				var port = httpServer.getAddress().getPort();
 				try {
 					expect( httpServer.getAddress().getAddress().isLoopbackAddress() ).toBeTrue();
-					expect( httpServer.getAddress().getPort() ).toBe( port );
+					expect( port ).toBeGT( 0 );
+					expect( fetch( port, "/" ).status ).toBe( 200 );
 				} finally {
 					httpServer.stop( 0 );
 				}
@@ -145,9 +139,9 @@ class extends="testbox.system.BaseSpec" {
 
 			it( "start with reload injects the reload script before </body> of HTML pages and the 404 page, not into CSS", () => {
 				var site = builtSite( "inject" );
-				var port = freePort();
 				var ssgServer = new models.Server();
-				var httpServer = ssgServer.start( site & "/_site", port, true );
+				var httpServer = ssgServer.start( site & "/_site", 0, true );
+				var port = httpServer.getAddress().getPort();
 				try {
 					var original = fileRead( site & "/_site/index.html" );
 					var home = fetch( port, "/" );
@@ -172,9 +166,9 @@ class extends="testbox.system.BaseSpec" {
 			it( "start with reload appends the script to an HTML page without </body>", () => {
 				var site = builtSite( "nobody" );
 				fileWrite( site & "/_site/bare.html", "<p>bare</p>" );
-				var port = freePort();
 				var ssgServer = new models.Server();
-				var httpServer = ssgServer.start( site & "/_site", port, true );
+				var httpServer = ssgServer.start( site & "/_site", 0, true );
+				var port = httpServer.getAddress().getPort();
 				try {
 					var page = fetch( port, "/bare.html" );
 					expect( page.body ).toBe( "<p>bare</p>" & ssgServer.reloadScript() );
@@ -188,9 +182,9 @@ class extends="testbox.system.BaseSpec" {
 				var site = builtSite( "endpoint" );
 				directoryCreate( site & "/_site/__ssg", true, true );
 				fileWrite( site & "/_site/__ssg/reload", "real file" );
-				var port = freePort();
 				var ssgServer = new models.Server();
-				var httpServer = ssgServer.start( site & "/_site", port, true );
+				var httpServer = ssgServer.start( site & "/_site", 0, true );
+				var port = httpServer.getAddress().getPort();
 				try {
 					var first = fetch( port, "/__ssg/reload" );
 					expect( first.status ).toBe( 200 );
@@ -211,8 +205,8 @@ class extends="testbox.system.BaseSpec" {
 
 			it( "start without reload injects nothing and /__ssg/reload is an ordinary missing file", () => {
 				var site = builtSite( "noreload" );
-				var port = freePort();
-				var httpServer = new models.Server().start( site & "/_site", port, false );
+				var httpServer = new models.Server().start( site & "/_site", 0, false );
+				var port = httpServer.getAddress().getPort();
 				try {
 					expect( fetch( port, "/" ).body ).toBe( fileRead( site & "/_site/index.html" ) );
 					var endpoint = fetch( port, "/__ssg/reload" );
@@ -227,7 +221,7 @@ class extends="testbox.system.BaseSpec" {
 				var root = copyFixture( "build-basic", "serve-bad-baseurl" );
 				fileWrite( root & "/ssg-config.json", jsonSerialize( { baseUrl : "example.com" } ) );
 				var ssgServer = quietServer();
-				expect( ssgServer.serve( root, { source : root, verbose : false, drafts : false, port : freePort() } ) ).toBe( 2 );
+				expect( ssgServer.serve( root, { source : root, verbose : false, drafts : false, port : 0 } ) ).toBe( 2 );
 				var lines = ssgServer.$callLog().out.map( ( call ) => call[ 1 ] );
 				expect( lines ).toBe( new models.Builder().problemLines( new models.Builder().build( root, { source : root, verbose : false, drafts : false, port : 8080 } ).errors ) );
 				expect( lines[ 1 ] ).toMatch( "^ssg-config\.json: baseUrl " );
