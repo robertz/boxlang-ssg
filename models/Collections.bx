@@ -91,7 +91,7 @@ class {
 				continue;
 			}
 			var path    = lCase( trim( dataRef ) );
-			var missing = after[ path ].filter( ( term ) => !before[ path ].find( term ) );
+			var missing = after[ path ].filter( ( term ) => !before[ path ].findNoCase( term ) );
 			if ( missing.len() ) {
 				warnings.append( { file : prc.inFile, message : "pagination over #trim( dataRef )# has no page for: #missing.toList( ", " )#" } );
 			}
@@ -164,12 +164,13 @@ class {
 		return sets;
 	}
 
+	// Terms are deduplicated case-insensitively, so a difference only in case is the same term
 	private function sameList( required array a, required array b ){
 		if ( a.len() != b.len() ) {
 			return false;
 		}
 		for ( var i = 1; i <= a.len(); i++ ) {
-			if ( compare( a[ i ], b[ i ] ) != 0 ) {
+			if ( compareNoCase( a[ i ], b[ i ] ) != 0 ) {
 				return false;
 			}
 		}

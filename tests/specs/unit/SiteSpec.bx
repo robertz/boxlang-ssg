@@ -710,6 +710,27 @@ class extends="testbox.system.BaseSpec" {
 				expect( loader.$count( "newPaginator" ) ).toBe( 1 );
 			} );
 
+			it( "expands once and keeps the 1.1.0 tag page spelling when tags differ only in case", () => {
+				var nl     = char( 10 );
+				var loader = prepareMock( new models.Site() );
+				loader.$( "newPaginator", new models.Paginator() );
+				var siteRoot = writeSite( "site-gap-case-only", {
+					"_data/items.json" : "[ ""x"", ""y"" ]",
+					"old.md"           : "---" & nl & "title: Old" & nl & "date: 2020-01-01" & nl & "tags: [paged]" & nl & "---" & nl & "x" & nl,
+					"listing.bxm"      : "<!---" & nl & "title: Listing" & nl & "date: 2024-01-01" & nl & "tags: [Paged]" & nl & "permalink: /item/{{item}}/" & nl & "pagination:" & nl & "  alias: item" & nl & "  data: collections.global.items" & nl & "--->" & nl & "<p>item</p>",
+					"tags.bxm"         : "<!---" & nl & "title: Tag" & nl & "excludeFromCollections: true" & nl & "permalink: /tag/{{tag}}/" & nl & "pagination:" & nl & "  alias: tag" & nl & "  data: collections.tags" & nl & "--->" & nl & "<p>tag</p>"
+				} );
+				var site = loader.load( new models.Config().load( siteRoot ), { source: "", verbose: false, drafts: false, port: 8080 } );
+				expect( site.errors ).toBeEmpty();
+				expect( site.warnings ).toBeEmpty();
+				expect( compare( site.collections.tags[ 1 ], "Paged" ) ).toBe( 0 );
+				var tagPages = site.templates.filter( ( prc ) => prc.inFile == "tags.bxm" );
+				expect( tagPages.len() ).toBe( 1 );
+				expect( compare( tagPages[ 1 ].tag, "paged" ) ).toBe( 0 );
+				expect( tagPages[ 1 ].permalink ).toBe( "/tag/paged/" );
+				expect( loader.$count( "newPaginator" ) ).toBe( 1 );
+			} );
+
 			it( "stops after the second expansion and warns once per template whose pages still miss terms", () => {
 				var nl     = char( 10 );
 				var loader = prepareMock( new models.Site() );
