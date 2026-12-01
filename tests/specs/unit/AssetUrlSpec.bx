@@ -1,0 +1,100 @@
+class extends="testbox.system.BaseSpec" {
+
+	function beforeAll(){
+		variables.nl      = char( 10 );
+		variables.tmpRoot = expandPath( "/tests/tmp" ) & "/asseturl";
+		if ( directoryExists( variables.tmpRoot ) ) {
+			directoryDelete( variables.tmpRoot, true );
+		}
+		directoryCreate( variables.tmpRoot, true );
+	}
+
+	function afterAll(){
+		if ( directoryExists( variables.tmpRoot ) ) {
+			directoryDelete( variables.tmpRoot, true );
+		}
+	}
+
+	private function site( required string name, required string expression, string configJson = "{}", string helper = "" ){
+		var root = variables.tmpRoot & "/" & name;
+		directoryCreate( root & "/assets", true, true );
+		directoryCreate( root & "/_includes", true, true );
+		fileWrite( root & "/ssg-config.json", configJson );
+		fileWrite( root & "/assets/site.css", "body{}" );
+		fileWrite( root & "/probe.bxm", "<!---" & nl & "layout: none" & nl & "--->" & nl & "<bx:output>##" & expression & "##</bx:output>" );
+		if ( len( helper ) ) {
+			fileWrite( root & "/_includes/applicationHelper.bxm", helper );
+		}
+		return root;
+	}
+
+	private function render( required string root ){
+		var result = new models.Builder().build( root, { source : "", verbose : false, drafts : false, port : 8080 } );
+		expect( result.errors ).toBeEmpty();
+		return fileRead( root & "/_site/probe/index.html", "utf-8" );
+	}
+
+	private function expectedVersion( required string root ){
+		var digest = createObject( "java", "java.security.MessageDigest" ).getInstance( "SHA-256" ).digest( fileReadBinary( root & "/assets/site.css" ) );
+		return lCase( binaryEncode( digest, "hex" ) ).left( 10 );
+	}
+
+	function run(){
+		describe( "assetUrl", () => {
+			it( "appends the first 10 hex characters of the file's SHA-256", () => {
+				var root = site( "plain", "assetUrl( '/assets/site.css' )" );
+				var out  = render( root );
+				expect( out ).toMatch( "^/assets/site\.css\?v=[0-9a-f]{10}$" );
+				expect( out ).toBe( "/assets/site.css?v=" & expectedVersion( root ) );
+			} );
+
+			it( "accepts a path without a leading slash", () => {
+				var root = site( "noslash", "assetUrl( 'assets/site.css' )" );
+				expect( render( root ) ).toBe( "/assets/site.css?v=" & expectedVersion( root ) );
+			} );
+
+			it( "puts the baseUrl path in front", () => {
+				var root = site( "prefixed", "assetUrl( '/assets/site.css' )", "{ ""baseUrl"": ""/repo"" }" );
+				expect( render( root ) ).toBe( "/repo/assets/site.css?v=" & expectedVersion( root ) );
+			} );
+
+			it( "returns the plain URL for a file that does not exist", () => {
+				expect( render( site( "missing", "assetUrl( '/assets/none.css' )" ) ) ).toBe( "/assets/none.css" );
+			} );
+
+			it( "returns an external URL unchanged", () => {
+				expect( render( site( "external", "assetUrl( 'https://cdn.example/x.css' )" ) ) ).toBe( "https://cdn.example/x.css" );
+			} );
+
+			it( "does not hash a path that leaves the site root", () => {
+				var root = site( "escape", "assetUrl( '/../secret.txt' )" );
+				fileWrite( variables.tmpRoot & "/secret.txt", "secret" );
+				expect( render( root ) ).toBe( "/../secret.txt" );
+			} );
+
+			it( "changes when the file changes", () => {
+				var root   = site( "changed", "assetUrl( '/assets/site.css' )" );
+				var before = render( root );
+				fileWrite( root & "/assets/site.css", "body{color:red}" );
+				var after = render( root );
+				expect( after ).notToBe( before );
+				expect( after ).toBe( "/assets/site.css?v=" & expectedVersion( root ) );
+			} );
+
+			it( "is replaced by a function of the same name in applicationHelper.bxm", () => {
+				var helper = "<bx:script>" & nl & "function assetUrl( required string target ){ return ""custom:"" & target; }" & nl & "</bx:script>" & nl;
+				expect( render( site( "override", "assetUrl( '/assets/site.css' )", "{}", helper ) ) ).toBe( "custom:/assets/site.css" );
+			} );
+
+			it( "versions the starter's stylesheet", () => {
+				var root = variables.tmpRoot & "/starter";
+				directoryCreate( root, true, true );
+				directoryCopy( expandPath( "/" ) & "starter", root, true );
+				var result = new models.Builder().build( root, { source : "", verbose : false, drafts : false, port : 8080 } );
+				expect( result.errors ).toBeEmpty();
+				expect( fileRead( root & "/_site/index.html", "utf-8" ) ).toMatch( "href=""/assets/css/site\.css\?v=[0-9a-f]{10}""" );
+			} );
+		} );
+	}
+
+}
