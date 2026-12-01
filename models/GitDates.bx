@@ -1,0 +1,100 @@
+/**
+ * File modified times are the checkout time in CI, so dates come from git when the site is in a repository.
+ * A file with uncommitted changes keeps its file time: its last commit no longer describes it.
+ */
+class {
+
+	function load( required string siteRoot ){
+		var empty = { dates : {}, warnings : [] };
+		try {
+			var prefix = git( siteRoot, [ "rev-parse", "--show-prefix" ] );
+			if ( isNull( prefix ) ) {
+				return empty;
+			}
+			prefix = trim( prefix );
+			var shallow = git( siteRoot, [ "rev-parse", "--is-shallow-repository" ] );
+			if ( isNull( shallow ) ) {
+				return empty;
+			}
+			if ( trim( shallow ) == "true" ) {
+				return {
+					dates    : {},
+					warnings : [ {
+						file    : "ssg-config.json",
+						message : "gitDates: this is a shallow clone, so file times are used for dates; fetch the full history (fetch-depth: 0 in GitHub Actions) or set gitDates to false"
+					} ]
+				};
+			}
+			var history = git( siteRoot, [ "log", "--format=%x01%cI", "--name-only", "--no-renames", "--", "." ] );
+			var status  = git( siteRoot, [ "status", "--porcelain", "--no-renames", "--", "." ] );
+			if ( isNull( history ) || isNull( status ) ) {
+				return empty;
+			}
+			var dates = parseLog( history, prefix );
+			for ( var path in parseStatus( status, prefix ) ) {
+				dates.delete( path );
+			}
+			return { dates : dates, warnings : [] };
+		} catch ( any e ) {
+			return empty;
+		}
+	}
+
+	function parseLog( required string output, required string prefix ){
+		var dates = {};
+		for ( var block in output.listToArray( char( 1 ) ) ) {
+			var lines = block.listToArray( char( 10 ) ).map( ( line ) => line.reReplace( "\r$", "" ) );
+			if ( !lines.len() || !isDate( trim( lines[ 1 ] ) ) ) {
+				continue;
+			}
+			var committed = parseDateTime( trim( lines[ 1 ] ) );
+			for ( var i = 2; i <= lines.len(); i++ ) {
+				var path = relativeTo( unquote( lines[ i ] ), prefix );
+				if ( len( path ) && !dates.keyExists( path ) ) {
+					dates[ path ] = committed;
+				}
+			}
+		}
+		return dates;
+	}
+
+	function parseStatus( required string output, required string prefix ){
+		var paths = [];
+		for ( var line in output.listToArray( char( 10 ) ) ) {
+			if ( len( line ) < 4 ) {
+				continue;
+			}
+			var path = relativeTo( unquote( line.mid( 4, len( line ) ).reReplace( "\r$", "" ) ), prefix );
+			if ( len( path ) ) {
+				paths.append( path );
+			}
+		}
+		return paths;
+	}
+
+	private function relativeTo( required string path, required string prefix ){
+		if ( !len( prefix ) ) {
+			return path;
+		}
+		return path.startsWith( prefix ) ? path.mid( len( prefix ) + 1, len( path ) ) : "";
+	}
+
+	// git wraps a path in double quotes when it holds a space (status) or a quote or backslash (both)
+	private function unquote( required string path ){
+		if ( len( path ) < 2 || !path.startsWith( """" ) || !path.endsWith( """" ) ) {
+			return path;
+		}
+		return path.mid( 2, len( path ) - 2 ).replace( "\""", """", "all" ).replace( "\\", "\", "all" );
+	}
+
+	private function git( required string siteRoot, required array gitArguments ){
+		var commandLine = [ "-c", "core.quotepath=false" ];
+		commandLine.append( gitArguments, true );
+		var result = systemExecute( name = "git", arguments = commandLine, directory = siteRoot );
+		if ( result.exitCode != 0 ) {
+			return;
+		}
+		return result.output;
+	}
+
+}
