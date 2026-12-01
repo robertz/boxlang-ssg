@@ -22,6 +22,11 @@ class {
 			var prefix = lines[ 1 ];
 			var head   = lines[ 3 ];
 			if ( lines[ 2 ] == "true" ) {
+				// a site folder that git does not track gets nothing from history, so there is nothing to warn about
+				var tracked = git( siteRoot, [ "ls-files", "--", "." ] );
+				if ( isNull( tracked ) || !len( trim( tracked ) ) ) {
+					return empty;
+				}
 				return {
 					dates    : {},
 					warnings : [ {

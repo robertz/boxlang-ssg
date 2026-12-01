@@ -274,7 +274,7 @@ For `.bxm` documents `prc.toc` is an empty list. A `toc` key in the front matter
 
 A file's modified time is the time of the checkout on a build server, not the time it was last edited. So when the site root is inside a git repository, the last commit date of a file is used in its place, both for `prc.lastModified` and as the last fallback for the document's date. A file that is untracked or has uncommitted changes keeps its modified time, as does every file when `git` is not installed or the site is not in a repository. `serve` and `build --watch` read the history once per commit and only ask git which files have changed on each rebuild.
 
-A shallow clone does not have the history this needs: the build prints one warning and uses modified times. Fetch the full history (`fetch-depth: 0` with `actions/checkout`), or set `"gitDates": false` in `ssg-config.json` to turn git dates off and silence the warning.
+A shallow clone does not have the history this needs: when the site has files tracked by git, the build prints one warning and uses modified times. Fetch the full history (`fetch-depth: 0` with `actions/checkout`), or set `"gitDates": false` in `ssg-config.json` to turn git dates off and silence the warning.
 
 ## Folder defaults
 

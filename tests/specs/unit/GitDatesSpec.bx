@@ -151,6 +151,17 @@ class extends="testbox.system.BaseSpec" {
 				expect( loaded.warnings[ 1 ].file ).toBe( "ssg-config.json" );
 				expect( loaded.warnings[ 1 ].message ).toInclude( "shallow" );
 			} );
+
+			it( "stays silent in a shallow clone for a site folder with no tracked files", () => {
+				if ( !variables.hasGit ) {
+					skip( "git is not available" );
+				}
+				var shallow = variables.tmpRoot & "/shallow-untracked";
+				sh( variables.tmpRoot, "git clone -q --depth 1 file://#variables.repo# shallow-untracked" );
+				directoryCreate( shallow & "/scratch", true );
+				fileWrite( shallow & "/scratch/a.md", "A" & nl );
+				expect( new models.GitDates().load( shallow & "/scratch" ) ).toBe( { dates : {}, warnings : [] } );
+			} );
 		} );
 
 		describe( "Config gitDates", () => {
