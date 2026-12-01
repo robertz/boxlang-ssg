@@ -129,6 +129,15 @@ else
 	pass "list"
 fi
 
+CHECK_OUT="$( boxlang module:ssg check --source site 2>&1 )"
+CHECK_CODE=$?
+if [[ "$CHECK_CODE" != "0" || "$CHECK_OUT" != *"Checked "*" links in "*" pages"* ]]; then
+	echo "$CHECK_OUT"
+	fail "check: exit code $CHECK_CODE or no summary line"
+else
+	pass "check"
+fi
+
 NEW_OUT="$( boxlang module:ssg new "Smoke Test: One" --draft --source site 2>&1 )"
 NEW_CODE=$?
 if [[ "$NEW_CODE" != "0" || "$NEW_OUT" != "posts/smoke-test-one.md" ]]; then

@@ -1,0 +1,57 @@
+class {
+
+	function check( required string outputPath, required array written, string pathPrefix = "" ){
+		var files = createObject( "java", "java.util.HashSet" ).init();
+		for ( var path in written ) {
+			files.add( path.replace( "\", "/", "all" ) );
+		}
+		var result = { broken : [], links : 0, pages : 0 };
+		for ( var file in written ) {
+			if ( !file.lCase().endsWith( ".html" ) ) {
+				continue;
+			}
+			result.pages++;
+			var document = htmlParse( fileRead( outputPath & "/" & file, "utf-8" ) );
+			for ( var element in document.select( "a[href], link[href], img[src], script[src], source[src], iframe[src], video[src], audio[src]" ) ) {
+				var url = trim( element.hasAttr( "href" ) ? element.attr( "href" ) : element.attr( "src" ) );
+				if ( !isInternal( url ) ) {
+					continue;
+				}
+				result.links++;
+				if ( !resolves( url, file, pathPrefix, files ) ) {
+					result.broken.append( { file : file, url : url } );
+				}
+			}
+		}
+		return result;
+	}
+
+	private function isInternal( required string url ){
+		if ( !len( url ) || url.startsWith( char( 35 ) ) || url.startsWith( "?" ) || url.startsWith( "//" ) ) {
+			return false;
+		}
+		return !url.reFind( "^[A-Za-z][A-Za-z0-9+.-]*:" );
+	}
+
+	private function resolves( required string url, required string file, required string pathPrefix, required any files ){
+		var target = url.reReplace( "[?" & char( 35 ) & "].*$", "" ).replace( " ", "%20", "all" );
+		try {
+			var base = createObject( "java", "java.net.URI" ).init( "http", "site", pathPrefix & "/" & file, javacast( "null", "" ) );
+			var path = base.resolve( target ).normalize().getPath();
+		} catch ( any e ) {
+			return false;
+		}
+		if ( len( pathPrefix ) ) {
+			if ( path != pathPrefix && !path.startsWith( pathPrefix & "/" ) ) {
+				return false;
+			}
+			path = path.mid( len( pathPrefix ) + 1, len( path ) );
+		}
+		var relative = path.reReplace( "^/+", "" );
+		if ( !len( relative ) || relative.endsWith( "/" ) ) {
+			return files.contains( relative & "index.html" );
+		}
+		return files.contains( relative ) || files.contains( relative & "/index.html" );
+	}
+
+}
