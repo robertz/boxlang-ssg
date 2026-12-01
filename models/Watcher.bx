@@ -1,14 +1,17 @@
 class {
 
 	function init( required any printer ){
-		variables.printer = printer;
+		variables.printer       = printer;
+		variables.markdownCache = {};
 		return this;
 	}
 
 	function build( required string siteRoot, required struct options, required string verb ){
 		var builder = new Builder();
 		var started = getTickCount();
-		var result  = builder.build( siteRoot, options );
+		var buildOptions = structCopy( options );
+		buildOptions.markdownCache = variables.markdownCache;
+		var result = builder.build( siteRoot, buildOptions );
 		for ( var line in builder.problemLines( result.warnings ) ) {
 			variables.printer( line );
 		}

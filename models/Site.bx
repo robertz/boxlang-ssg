@@ -20,7 +20,7 @@ class {
 		for ( var inFile in new Discovery().find( config ) ) {
 			try {
 				var defaults = folderDefaults( root, parentDir( inFile ), folders, errors );
-				var prc      = buildPrc( root, inFile, includes, defaults, config.permalinks ?: {}, errors, warnings, gitDates );
+				var prc      = buildPrc( root, inFile, includes, defaults, config.permalinks ?: {}, errors, warnings, gitDates, options );
 				if ( !prc.isEmpty() && taxonomies.len() && lCase( trim( prc.type ) ) == "taxonomies" ) {
 					throw( type = "ssg.ConfigError", message = "type ""taxonomies"" is reserved for collections.taxonomies while taxonomies are configured in ssg-config.json; use another type" );
 				}
@@ -126,7 +126,8 @@ class {
 		required struct permalinks,
 		required array errors,
 		required array warnings,
-		struct gitDates = {}
+		struct gitDates = {},
+		struct options = {}
 	){
 		var absolute = root & "/" & inFile;
 		var parsed   = parseFile( absolute, inFile, errors, warnings );
@@ -169,7 +170,7 @@ class {
 		}
 
 		var isMarkdown         = !inFile.lCase().endsWith( ".bxm" );
-		prc.content            = isMarkdown ? markdown( parsed.body ) : parsed.body;
+		prc.content            = isMarkdown ? convert( absolute, parsed.body, options ) : parsed.body;
 		prc.date               = resolveDate( data, modified, inFile, warnings );
 		prc._explicitPermalink = data.keyExists( "permalink" ) && isSimpleValue( data.permalink ) && len( trim( data.permalink ) );
 
@@ -199,6 +200,21 @@ class {
 		prc.append( new Permalinks().resolve( inFile, meta ) );
 
 		return prc;
+	}
+
+	// Only a watcher passes markdownCache; a one-shot build has nothing to reuse.
+	private function convert( required string absolute, required string body, required struct options ){
+		if ( !options.keyExists( "markdownCache" ) ) {
+			return markdown( body );
+		}
+		var stamp = createObject( "java", "java.io.File" ).init( absolute ).lastModified();
+		var entry = options.markdownCache[ absolute ] ?: {};
+		if ( !entry.isEmpty() && entry.modified == stamp ) {
+			return entry.html;
+		}
+		var html = markdown( body );
+		options.markdownCache[ absolute ] = { modified : stamp, html : html };
+		return html;
 	}
 
 	private function excerptOf( required string body, required string content, required boolean isMarkdown ){

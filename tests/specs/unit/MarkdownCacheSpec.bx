@@ -1,0 +1,107 @@
+class extends="testbox.system.BaseSpec" {
+
+	function beforeAll(){
+		variables.nl      = char( 10 );
+		variables.tmpRoot = expandPath( "/tests/tmp" ) & "/mdcache";
+		if ( directoryExists( variables.tmpRoot ) ) {
+			directoryDelete( variables.tmpRoot, true );
+		}
+		directoryCreate( variables.tmpRoot, true );
+	}
+
+	function afterAll(){
+		if ( directoryExists( variables.tmpRoot ) ) {
+			directoryDelete( variables.tmpRoot, true );
+		}
+	}
+
+	private function site( required string name ){
+		var root = variables.tmpRoot & "/" & name;
+		directoryCreate( root, true, true );
+		fileWrite( root & "/ssg-config.json", "{ ""gitDates"": false }" );
+		fileWrite( root & "/a.md", "Alpha body" & nl );
+		fileWrite( root & "/b.md", "Beta body" & nl );
+		fileWrite( root & "/c.bxm", "<p>markup</p>" & nl );
+		return root;
+	}
+
+	private function contents( required string root, required struct options ){
+		var loaded = new models.Site().load( new models.Config().load( root ), options );
+		expect( loaded.errors ).toBeEmpty();
+		var byFile = {};
+		for ( var prc in loaded.templates ) {
+			byFile[ prc.inFile ] = prc.content;
+		}
+		return byFile;
+	}
+
+	private function touch( required string path, required string when ){
+		createObject( "java", "java.io.File" ).init( path ).setLastModified( parseDateTime( when ).getTime() );
+	}
+
+	function run(){
+		describe( "Site.load with options.markdownCache", () => {
+			it( "stores one conversion per Markdown document and none for .bxm", () => {
+				var root  = site( "fill" );
+				var cache = {};
+				var first = contents( root, { drafts : false, markdownCache : cache } );
+				expect( cache.keyArray().sort( "text" ) ).toBe( [ root & "/a.md", root & "/b.md" ] );
+				expect( cache[ root & "/a.md" ].html ).toBe( first[ "a.md" ] );
+				expect( first[ "a.md" ] ).toInclude( "Alpha body" );
+			} );
+
+			it( "reuses a stored conversion while the file is unchanged", () => {
+				var root  = site( "reuse" );
+				var cache = {};
+				contents( root, { drafts : false, markdownCache : cache } );
+				cache[ root & "/a.md" ].html = "<p>cached</p>";
+				var second = contents( root, { drafts : false, markdownCache : cache } );
+				expect( second[ "a.md" ] ).toBe( "<p>cached</p>" );
+				expect( second[ "b.md" ] ).toInclude( "Beta body" );
+			} );
+
+			it( "converts again and replaces the entry when the file's modified time changes", () => {
+				var root  = site( "stale" );
+				var cache = {};
+				touch( root & "/a.md", "2024-01-01 10:00:00" );
+				contents( root, { drafts : false, markdownCache : cache } );
+				cache[ root & "/a.md" ].html = "<p>cached</p>";
+				fileWrite( root & "/a.md", "Changed body" & nl );
+				touch( root & "/a.md", "2024-01-01 10:00:05" );
+				var second = contents( root, { drafts : false, markdownCache : cache } );
+				expect( second[ "a.md" ] ).toInclude( "Changed body" );
+				expect( cache[ root & "/a.md" ].html ).toInclude( "Changed body" );
+			} );
+
+			it( "converts every time when no cache is passed", () => {
+				var root = site( "none" );
+				expect( contents( root, { drafts : false } )[ "a.md" ] ).toInclude( "Alpha body" );
+				expect( contents( root, { drafts : false } )[ "a.md" ] ).toInclude( "Alpha body" );
+			} );
+		} );
+
+		describe( "Watcher.build", () => {
+			it( "reuses conversions between rebuilds without touching the caller's options", () => {
+				var root    = site( "watch" );
+				var watcher = prepareMock( new models.Watcher( ( line ) => {} ) );
+				var options = { source : "", verbose : false, drafts : false, port : 8080 };
+				expect( watcher.build( root, options, "Built" ).errors ).toBeEmpty();
+				expect( options.keyExists( "markdownCache" ) ).toBeFalse();
+				var cache = watcher.$getProperty( "markdownCache" );
+				expect( cache.keyArray().sort( "text" ) ).toBe( [ root & "/a.md", root & "/b.md" ] );
+				cache[ root & "/a.md" ].html = "<p>cached</p>";
+				expect( watcher.build( root, options, "Rebuilt" ).errors ).toBeEmpty();
+				expect( fileRead( root & "/_site/a/index.html", "utf-8" ) ).toBe( "<p>cached</p>" );
+				expect( fileRead( root & "/_site/b/index.html", "utf-8" ) ).toInclude( "Beta body" );
+			} );
+
+			it( "a one-shot Builder.build keeps no cache", () => {
+				var root    = site( "oneshot" );
+				var options = { source : "", verbose : false, drafts : false, port : 8080 };
+				new models.Builder().build( root, options );
+				expect( options.keyExists( "markdownCache" ) ).toBeFalse();
+			} );
+		} );
+	}
+
+}
