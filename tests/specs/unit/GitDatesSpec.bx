@@ -116,6 +116,29 @@ class extends="testbox.system.BaseSpec" {
 				expect( ymd( loaded.dates[ "posts/my page é.md" ] ) ).toBe( "2026-02-03" );
 			} );
 
+			it( "keeps the history in a cache while HEAD is unchanged and still sees new edits", () => {
+				if ( !variables.hasGit ) {
+					skip( "git is not available" );
+				}
+				var cached = variables.tmpRoot & "/cached";
+				sh( variables.tmpRoot, "git clone -q file://#variables.repo# cached" );
+				var cache  = {};
+				var git    = new models.GitDates();
+				var first  = git.load( cached & "/site", cache );
+				expect( first.dates.keyArray().sort( "text" ) ).toBe( [ "a.md", "b.md", "posts/my page é.md" ] );
+				expect( cache.history.keyExists( "b.md" ) ).toBeTrue();
+				cache.history[ "a.md" ] = parseDateTime( "2001-01-01T12:00:00+00:00" );
+				fileWrite( cached & "/site/posts/my page é.md", "edited" & nl );
+				var second = git.load( cached & "/site", cache );
+				expect( ymd( second.dates[ "a.md" ] ) ).toBe( "2001-01-01" );
+				expect( second.dates.keyExists( "posts/my page é.md" ) ).toBeFalse();
+				expect( cache.history.keyExists( "posts/my page é.md" ) ).toBeTrue();
+				sh( cached, "git add -A && " & commit( "2026-05-06T12:00:00+00:00", "third" ) );
+				var third = git.load( cached & "/site", cache );
+				expect( ymd( third.dates[ "a.md" ] ) ).toBe( "2026-03-04" );
+				expect( ymd( third.dates[ "posts/my page é.md" ] ) ).toBe( "2026-05-06" );
+			} );
+
 			it( "warns and gives no dates for a shallow clone", () => {
 				if ( !variables.hasGit ) {
 					skip( "git is not available" );

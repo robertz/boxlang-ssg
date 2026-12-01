@@ -4,19 +4,24 @@
  */
 class {
 
-	function load( required string siteRoot ){
+	/**
+	 * cache, when passed, keeps the history between calls for as long as HEAD stays the same,
+	 * so a watcher walks the log once and only asks for the status on each rebuild.
+	 */
+	function load( required string siteRoot, struct cache ){
 		var empty = { dates : {}, warnings : [] };
 		try {
-			var prefix = git( siteRoot, [ "rev-parse", "--show-prefix" ] );
-			if ( isNull( prefix ) ) {
+			var facts = git( siteRoot, [ "rev-parse", "--show-prefix", "--is-shallow-repository", "HEAD" ] );
+			if ( isNull( facts ) ) {
 				return empty;
 			}
-			prefix = trim( prefix );
-			var shallow = git( siteRoot, [ "rev-parse", "--is-shallow-repository" ] );
-			if ( isNull( shallow ) ) {
+			var lines = facts.listToArray( char( 10 ), true ).map( ( line ) => trim( line ) );
+			if ( lines.len() < 3 ) {
 				return empty;
 			}
-			if ( trim( shallow ) == "true" ) {
+			var prefix = lines[ 1 ];
+			var head   = lines[ 3 ];
+			if ( lines[ 2 ] == "true" ) {
 				return {
 					dates    : {},
 					warnings : [ {
@@ -25,12 +30,26 @@ class {
 					} ]
 				};
 			}
-			var history = git( siteRoot, [ "log", "--format=%x01%cI", "--name-only", "--no-renames", "--", "." ] );
-			var status  = git( siteRoot, [ "status", "--porcelain", "--no-renames", "--", "." ] );
-			if ( isNull( history ) || isNull( status ) ) {
+			var history = {};
+			if ( !isNull( cache ) && ( cache.head ?: "" ) == head && ( cache.prefix ?: "" ) == prefix && cache.keyExists( "history" ) ) {
+				history = cache.history;
+			} else {
+				var log = git( siteRoot, [ "log", "--format=%x01%cI", "--name-only", "--no-renames", "--", "." ] );
+				if ( isNull( log ) ) {
+					return empty;
+				}
+				history = parseLog( log, prefix );
+				if ( !isNull( cache ) ) {
+					cache.head    = head;
+					cache.prefix  = prefix;
+					cache.history = history;
+				}
+			}
+			var status = git( siteRoot, [ "status", "--porcelain", "--no-renames", "--", "." ] );
+			if ( isNull( status ) ) {
 				return empty;
 			}
-			var dates = parseLog( history, prefix );
+			var dates = structCopy( history );
 			for ( var path in parseStatus( status, prefix ) ) {
 				dates.delete( path );
 			}

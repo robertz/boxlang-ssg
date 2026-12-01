@@ -56,6 +56,15 @@ class extends="testbox.system.BaseSpec" {
 					expect( result.errors[ 1 ].message ).toBe( "redirectFrom entry ""#bad#"" must be a path inside the site ending in / or .html" );
 				}
 			} );
+
+			it( "rejects an entry with an empty or dot segment or a backslash, which would dodge the collision check", () => {
+				for ( var bad in [ "/./about/", "/blog//old/", "/a/./b.html", "/a\b/", "..\x.html", "//" ] ) {
+					var result = plan( [ bad ] );
+					expect( result.files ).toBeEmpty( bad );
+					expect( result.errors.len() ).toBe( 1, bad );
+					expect( result.errors[ 1 ].message ).toInclude( "must be a path inside the site" );
+				}
+			} );
 		} );
 
 		describe( "Redirects.html", () => {

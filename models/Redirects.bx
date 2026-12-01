@@ -44,7 +44,12 @@ class {
 		if ( !len( path ) || path.reFind( "^[A-Za-z][A-Za-z0-9+.-]*:" ) || path.startsWith( "//" ) ) {
 			return false;
 		}
-		if ( path.find( "?" ) || path.find( char( 35 ) ) || path.listToArray( "/" ).find( ".." ) ) {
+		if ( path.find( "?" ) || path.find( char( 35 ) ) || path.find( "\" ) ) {
+			return false;
+		}
+		// "//" and "." segments name the same file as the plain path and would slip past the collision check
+		var inner = path.reReplace( "^/", "" ).reReplace( "/$", "" );
+		if ( len( inner ) && inner.listToArray( "/", true ).some( ( segment ) => !len( segment ) || segment == "." || segment == ".." ) ) {
 			return false;
 		}
 		return path.endsWith( "/" ) || path.lCase().endsWith( ".html" );

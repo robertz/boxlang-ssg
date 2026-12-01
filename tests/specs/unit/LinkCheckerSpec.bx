@@ -107,6 +107,18 @@ class extends="testbox.system.BaseSpec" {
 				expect( brokenUrls( check( root ) ) ).toBe( [ "index.html -> /my%20other/" ] );
 			} );
 
+			it( "accepts a link with characters a URI does not allow when the file exists", () => {
+				var root = site(
+					"brackets",
+					{
+						"index.bxm"       : page( "<a href=""/files/a[1].txt"">ok</a><a href=""/files/b{2}|x.txt"">gone</a>" ),
+						"files/a[1].txt" : "x"
+					},
+					"{ ""passthru"": [ ""files"" ] }"
+				);
+				expect( brokenUrls( check( root ) ) ).toBe( [ "index.html -> /files/b{2}|x.txt" ] );
+			} );
+
 			it( "does not read files that are not HTML", () => {
 				var root = site( "nonhtml", {
 					"feed.bxm" : "<!---" & nl & "layout: none" & nl & "permalink: /feed.xml" & nl & "--->" & nl & "<a href=""/nope/"">x</a>" & nl

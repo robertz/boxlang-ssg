@@ -23,7 +23,7 @@ class {
 		var redirects = new Redirects();
 		var planned   = redirects.plan( site.templates );
 		result.errors.append( planned.errors, true );
-		result.errors.append( findCollisions( site.templates, planned.files ), true );
+		result.errors.append( findCollisions( site.templates, planned.files, config ), true );
 		result.errors.append( findMissingPassthru( config ), true );
 		if ( result.errors.len() ) {
 			return result;
@@ -95,7 +95,7 @@ class {
 		}
 	}
 
-	private function findCollisions( required array templates, array redirects = [] ){
+	private function findCollisions( required array templates, array redirects = [], struct config = {} ){
 		var errors = [];
 		var owners = {};
 		for ( var prc in templates ) {
@@ -112,6 +112,10 @@ class {
 		for ( var redirect in redirects ) {
 			var key   = lCase( redirect.outFile );
 			var label = "redirectFrom in " & redirect.inFile;
+			if ( isPassthruFile( config, redirect.outFile ) ) {
+				errors.append( { file : redirect.inFile, message : "passthru and #label# both write #redirect.outFile#" } );
+				continue;
+			}
 			if ( owners.keyExists( key ) ) {
 				errors.append( {
 					file    : redirect.inFile,
@@ -122,6 +126,14 @@ class {
 			owners[ key ] = { inFile : redirect.inFile, __redirectLabel : label };
 		}
 		return errors;
+	}
+
+	private function isPassthruFile( required struct config, required string outFile ){
+		if ( !config.keyExists( "passthru" ) || !fileExists( config.siteRoot & "/" & outFile ) ) {
+			return false;
+		}
+		var target = lCase( outFile );
+		return passthruEntries( config ).some( ( entry ) => target == lCase( entry ) || target.startsWith( lCase( entry ) & "/" ) );
 	}
 
 	private function passthruEntries( required struct config ){

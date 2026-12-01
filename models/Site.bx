@@ -12,7 +12,7 @@ class {
 		var taxonomies = config.taxonomies ?: [];
 		var gitDates   = {};
 		if ( config.gitDates ?: true ) {
-			var fromGit = new GitDates().load( root );
+			var fromGit = options.keyExists( "gitCache" ) ? new GitDates().load( root, options.gitCache ) : new GitDates().load( root );
 			gitDates    = fromGit.dates;
 			warnings.append( fromGit.warnings, true );
 		}

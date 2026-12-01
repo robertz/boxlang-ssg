@@ -272,7 +272,7 @@ For `.bxm` documents `prc.toc` is an empty list. A `toc` key in the front matter
 
 ### Dates from git
 
-A file's modified time is the time of the checkout on a build server, not the time it was last edited. So when the site root is inside a git repository, the last commit date of a file is used in its place, both for `prc.lastModified` and as the last fallback for the document's date. A file that is untracked or has uncommitted changes keeps its modified time, as does every file when `git` is not installed or the site is not in a repository.
+A file's modified time is the time of the checkout on a build server, not the time it was last edited. So when the site root is inside a git repository, the last commit date of a file is used in its place, both for `prc.lastModified` and as the last fallback for the document's date. A file that is untracked or has uncommitted changes keeps its modified time, as does every file when `git` is not installed or the site is not in a repository. `serve` and `build --watch` read the history once per commit and only ask git which files have changed on each rebuild.
 
 A shallow clone does not have the history this needs: the build prints one warning and uses modified times. Fetch the full history (`fetch-depth: 0` with `actions/checkout`), or set `"gitDates": false` in `ssg-config.json` to turn git dates off and silence the warning.
 
@@ -363,8 +363,8 @@ redirectFrom:
 This writes `about-us/index.html` and `company/about.html`. Each holds a `<meta http-equiv="refresh">` to the document's `prc.permalink`, a `rel="canonical"` link to it, `noindex`, and a plain link for browsers that do not follow the refresh. A single URL may be written without a list.
 
 - An entry is a path inside the site that ends in `/` or `.html`; a leading `/` is added if missing. It is written without the `baseUrl` path; the link inside it has the path.
-- An entry with a scheme, `?`, `#` or `..`, or with any other ending, fails the build naming the document, and so does a value that is not text or a list of text.
-- A redirect that would write a file a document already writes, or that another redirect writes, fails the build before anything is written. File names are compared without regard to case.
+- An entry with a scheme, `?`, `#`, a backslash, an empty segment (`//`) or a `.` or `..` segment, or with any other ending, fails the build naming the document, and so does a value that is not text or a list of text.
+- A redirect that would write a file a document already writes, that another redirect writes, or that `passthru` copies, fails the build before anything is written. File names are compared without regard to case.
 - Redirect pages are not documents: they are in no collection and `list` does not print them.
 - On a paginated document, `redirectFrom` redirects to the first page only.
 

@@ -13,28 +13,37 @@ class {
 			result.pages++;
 			var document = htmlParse( fileRead( outputPath & "/" & file, "utf-8" ) );
 			for ( var element in document.select( "a[href], link[href], img[src], script[src], source[src], iframe[src], video[src], audio[src]" ) ) {
-				var url = trim( element.hasAttr( "href" ) ? element.attr( "href" ) : element.attr( "src" ) );
-				if ( !isInternal( url ) ) {
+				var link = trim( element.hasAttr( "href" ) ? element.attr( "href" ) : element.attr( "src" ) );
+				if ( !isInternal( link ) ) {
 					continue;
 				}
 				result.links++;
-				if ( !resolves( url, file, pathPrefix, files ) ) {
-					result.broken.append( { file : file, url : url } );
+				if ( !resolves( link, file, pathPrefix, files ) ) {
+					result.broken.append( { file : file, url : link } );
 				}
 			}
 		}
 		return result;
 	}
 
-	private function isInternal( required string url ){
-		if ( !len( url ) || url.startsWith( char( 35 ) ) || url.startsWith( "?" ) || url.startsWith( "//" ) ) {
+	private function isInternal( required string link ){
+		if ( !len( link ) || link.startsWith( char( 35 ) ) || link.startsWith( "?" ) || link.startsWith( "//" ) ) {
 			return false;
 		}
-		return !url.reFind( "^[A-Za-z][A-Za-z0-9+.-]*:" );
+		return !link.reFind( "^[A-Za-z][A-Za-z0-9+.-]*:" );
 	}
 
-	private function resolves( required string url, required string file, required string pathPrefix, required any files ){
-		var target = url.reReplace( "[?" & char( 35 ) & "].*$", "" ).replace( " ", "%20", "all" );
+	// Browsers follow links holding characters a URI may not contain, so those are escaped before java.net.URI sees them.
+	private function escapeIllegal( required string path ){
+		var escaped = path;
+		for ( var code in [ 32, 34, 60, 62, 91, 92, 93, 94, 96, 123, 124, 125 ] ) {
+			escaped = escaped.replace( char( code ), "%" & formatBaseN( code, 16 ).uCase(), "all" );
+		}
+		return escaped;
+	}
+
+	private function resolves( required string link, required string file, required string pathPrefix, required any files ){
+		var target = escapeIllegal( link.reReplace( "[?" & char( 35 ) & "].*$", "" ) );
 		try {
 			var base = createObject( "java", "java.net.URI" ).init( "http", "site", pathPrefix & "/" & file, javacast( "null", "" ) );
 			var path = base.resolve( target ).normalize().getPath();

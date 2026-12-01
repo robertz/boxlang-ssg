@@ -95,6 +95,24 @@ class extends="testbox.system.BaseSpec" {
 				expect( fileRead( root & "/_site/b/index.html", "utf-8" ) ).toInclude( "Beta body" );
 			} );
 
+			it( "hands every rebuild the same git cache", () => {
+				var root    = site( "watch-git" );
+				var watcher = prepareMock( new models.Watcher( ( line ) => {} ) );
+				var seen    = [];
+				var builder = prepareMock( new models.Builder() );
+				builder.$( "build" ).$callback( ( siteRoot, options ) => {
+					seen.append( options );
+					return { written : [], errors : [], warnings : [] };
+				} );
+				watcher.$( "newBuilder", builder );
+				watcher.build( root, { drafts : false }, "Built" );
+				watcher.build( root, { drafts : false }, "Rebuilt" );
+				expect( seen.len() ).toBe( 2 );
+				expect( seen[ 1 ].keyExists( "gitCache" ) ).toBeTrue();
+				seen[ 1 ].gitCache.marker = true;
+				expect( seen[ 2 ].gitCache.keyExists( "marker" ) ).toBeTrue();
+			} );
+
 			it( "a one-shot Builder.build keeps no cache", () => {
 				var root    = site( "oneshot" );
 				var options = { source : "", verbose : false, drafts : false, port : 8080 };

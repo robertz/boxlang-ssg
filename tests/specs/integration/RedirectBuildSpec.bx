@@ -89,6 +89,19 @@ class extends="testbox.system.BaseSpec" {
 				expect( directoryExists( root & "/_site" ) ).toBeFalse();
 			} );
 
+			it( "fails before writing when a redirect lands on a file copied by passthru", () => {
+				var root = copyFixture( "passthru" );
+				directoryCreate( root & "/assets", true, true );
+				fileWrite( root & "/assets/old.html", "<p>kept</p>" );
+				fileWrite( root & "/ssg-config.json", "{ ""passthru"": [ ""assets"" ] }" );
+				fileWrite( root & "/about.md", "---" & nl & "redirectFrom: /assets/old.html" & nl & "---" & nl & "About" & nl );
+				var result = build( root );
+				expect( result.errors.len() ).toBe( 1 );
+				expect( result.errors[ 1 ].file ).toBe( "about.md" );
+				expect( result.errors[ 1 ].message ).toBe( "passthru and redirectFrom in about.md both write assets/old.html" );
+				expect( directoryExists( root & "/_site" ) ).toBeFalse();
+			} );
+
 			it( "writes one redirect for a paginated document, to its first page", () => {
 				var root = copyFixture( "paged" );
 				fileWrite(
