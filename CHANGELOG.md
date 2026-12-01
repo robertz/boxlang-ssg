@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `box.json` declares `boxlang.executable`, so `install-bx-module` creates an `ssg` script in `~/.boxlang/bin/` (or `./boxlang_modules/.bin/` with `--local`). With it on your `PATH`, `ssg <command>` runs `boxlang module:ssg <command>`.
+
 ## 1.1.1
 
 ### Fixed

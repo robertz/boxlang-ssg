@@ -26,6 +26,8 @@ Add `--local` to install into `./boxlang_modules/` of the current folder instead
 
 CommandBox users can run `box install boxlang-ssg` instead. CommandBox installs `boxlang-modules` packages into the BoxLang home (`~/.boxlang/modules/`) and does install the declared dependencies.
 
+`install-bx-module` also creates a short `ssg` command: a script in `~/.boxlang/bin/` that runs `boxlang module:ssg` with the arguments you give it. With that folder on your `PATH`, `ssg build` is the same as `boxlang module:ssg build`. This README uses the long form, which works whether or not the script is on your `PATH`. With `--local` the script is written to `./boxlang_modules/.bin/ssg` instead, and like the long form it only works from the folder that holds `boxlang_modules/`.
+
 ## Quick start
 
 With the modules installed in the BoxLang home (the default, without `--local`):
@@ -49,7 +51,7 @@ boxlang module:ssg serve --source my-site
 
 ## Commands and flags
 
-Run commands as `boxlang module:ssg <command> [options]` from the site root, or pass `--source`.
+Run commands as `boxlang module:ssg <command> [options]` from the site root, or pass `--source`. `ssg <command> [options]` is the same thing when the `ssg` script is on your `PATH` (see [Install](#install)).
 
 | Command | What it does |
 |---|---|

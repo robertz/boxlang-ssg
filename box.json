@@ -21,7 +21,8 @@
     ],
     "boxlang":{
         "moduleName":"ssg",
-        "minimumVersion":"1.19.0"
+        "minimumVersion":"1.19.0",
+        "executable":"ssg"
     },
     "dependencies":{
         "bx-yaml":"^1.2.0",
