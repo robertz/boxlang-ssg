@@ -1,0 +1,4 @@
+<!---
+layout: none
+--->
+<bx:output>all=#collections.all.len()#</bx:output>

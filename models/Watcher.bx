@@ -1,14 +1,19 @@
 class {
 
 	function init( required any printer ){
-		variables.printer = printer;
+		variables.printer       = printer;
+		variables.markdownCache = {};
+		variables.gitCache      = {};
 		return this;
 	}
 
 	function build( required string siteRoot, required struct options, required string verb ){
-		var builder = new Builder();
+		var builder = newBuilder();
 		var started = getTickCount();
-		var result  = builder.build( siteRoot, options );
+		var buildOptions = structCopy( options );
+		buildOptions.markdownCache = variables.markdownCache;
+		buildOptions.gitCache      = variables.gitCache;
+		var result = builder.build( siteRoot, buildOptions );
 		for ( var line in builder.problemLines( result.warnings ) ) {
 			variables.printer( line );
 		}
@@ -21,6 +26,10 @@ class {
 			variables.printer( "#verb# #result.written.len()# files in #getTickCount() - started# ms" );
 		}
 		return result;
+	}
+
+	private function newBuilder(){
+		return new Builder();
 	}
 
 	function watch(

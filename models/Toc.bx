@@ -1,0 +1,17 @@
+class {
+
+	function fromHtml( required string html ){
+		var entries = [];
+		if ( !html.findNoCase( "<h" ) ) {
+			return entries;
+		}
+		for ( var heading in htmlParse( html ).select( "h1,h2,h3,h4,h5,h6" ) ) {
+			if ( !len( heading.id() ) ) {
+				continue;
+			}
+			entries.append( { "level" : val( heading.tagName().right( 1 ) ), "id" : heading.id(), "text" : heading.text() } );
+		}
+		return entries;
+	}
+
+}

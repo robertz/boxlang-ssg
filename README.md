@@ -10,7 +10,12 @@ A static site generator for [BoxLang](https://boxlang.io). Install it once as a 
 - A `baseUrl` for sites served from a sub-path, with `relUrl()` and `absUrl()` helpers
 - `serve` rebuilds the site when a source file changes and reloads the browser; `build --watch` rebuilds without serving
 - `new` creates a post or page with its front matter filled in
-- A starter site with an Atom feed and a sitemap
+- `redirectFrom` leaves a redirect page at a document's old URLs
+- `prc.toc` lists the headings of a Markdown document
+- Dates from git history, so they are right on a build server
+- `check` builds the site and reports internal links that point at nothing
+- `assetUrl()` adds a content hash to a stylesheet or script URL
+- A starter site with an Atom feed, a sitemap, `llms.txt` and `robots.txt`
 
 Requires BoxLang 1.19.0 or later.
 
@@ -25,6 +30,8 @@ install-bx-module boxlang-ssg bx-yaml bx-markdown bx-jsoup
 Add `--local` to install into `./boxlang_modules/` of the current folder instead of the BoxLang home. BoxLang only finds locally installed modules when it runs from the folder that holds `boxlang_modules/`; see the quick start below.
 
 CommandBox users can run `box install boxlang-ssg` instead. CommandBox installs `boxlang-modules` packages into the BoxLang home (`~/.boxlang/modules/`) and does install the declared dependencies.
+
+`install-bx-module` also creates a short `ssg` command: a script in `~/.boxlang/bin/` that runs `boxlang module:ssg` with the arguments you give it. With that folder on your `PATH`, `ssg build` is the same as `boxlang module:ssg build`. This README uses the long form, which works whether or not the script is on your `PATH`. With `--local` the script is written to `./boxlang_modules/.bin/ssg` instead, and like the long form it only works from the folder that holds `boxlang_modules/`.
 
 ## Quick start
 
@@ -49,13 +56,14 @@ boxlang module:ssg serve --source my-site
 
 ## Commands and flags
 
-Run commands as `boxlang module:ssg <command> [options]` from the site root, or pass `--source`.
+Run commands as `boxlang module:ssg <command> [options]` from the site root, or pass `--source`. `ssg <command> [options]` is the same thing when the `ssg` script is on your `PATH` (see [Install](#install)).
 
 | Command | What it does |
 |---|---|
 | `init [dir]` | Copies the starter site into `dir` (default: the current directory). Refuses, with exit code 1, if `dir/ssg-config.json` already exists. Any other file already in `dir` is kept: `init` prints `Skipped <file> (already exists)` and copies the rest. |
 | `build` | Deletes `outputDir` and builds the whole site into it. With `--watch`, keeps running and rebuilds whenever the source changes. |
 | `serve` | Builds, serves `outputDir` with a built-in web server, checks the site for changes every second, rebuilds and reloads open pages in the browser. |
+| `check` | Builds as `build` does, then reports every internal link in the output that points at no file. See [Checking links](#checking-links). |
 | `list` | Prints the documents that would be built, relative to the site root. |
 | `clean` | Deletes `outputDir`. |
 | `new <title>` | Creates a Markdown document with its front matter filled in, by default `posts/<title-slug>.md`. See [Creating documents](#creating-documents). |
@@ -63,9 +71,9 @@ Run commands as `boxlang module:ssg <command> [options]` from the site root, or 
 
 | Flag | Applies to | Meaning |
 |---|---|---|
-| `--source <dir>` | `build`, `serve`, `list`, `clean`, `new` | Site root. Default: the current directory. |
+| `--source <dir>` | `build`, `serve`, `check`, `list`, `clean`, `new` | Site root. Default: the current directory. |
 | `--verbose` | `build` | Lists every file written. |
-| `--drafts` | `build`, `serve` | Also builds drafts: documents with `published: false`, and posts (`type: post`) whose date is in the future. Without it, both are left out of the output and of every collection. Other document types are never skipped because of their date. |
+| `--drafts` | `build`, `serve`, `check` | Also builds drafts: documents with `published: false`, and posts (`type: post`) whose date is in the future. Without it, both are left out of the output and of every collection. Other document types are never skipped because of their date. |
 | `--port <n>` | `serve` | Port to serve on. Default: 8080. |
 | `--watch` | `build` | After building, checks the site for changes every second and rebuilds until you press Ctrl-C. Each rebuild prints its warnings and errors, if any, then a summary line (`Rebuilt <n> files in <ms> ms`, or `Build failed with <n> error(s)`); watching continues after a failed rebuild. |
 | `--no-reload` | `serve` | Turns live reload off: pages are served exactly as built. |
@@ -81,7 +89,7 @@ Exit codes:
 |---|---|
 | 0 | Success. |
 | 1 | Usage error: unknown command or option, a flag without its value or used with the wrong command, an invalid `--port`, a source directory that does not exist, `init` into a folder that already has `ssg-config.json`, or a `new` that is refused. |
-| 2 | Build failure: invalid configuration, a document that fails to parse or render, a required module that is missing, or a `serve` port that is already in use. Every failure is printed as `<file>: <message>`, with the file relative to the site root. |
+| 2 | Build failure: invalid configuration, a document that fails to parse or render, a required module that is missing, a `serve` port that is already in use, or a broken link found by `check`. Every failure is printed as `<file>: <message>`, with the file relative to the site root. |
 
 Problems found before rendering (configuration, front matter, folder defaults, data files, permalink patterns, pagination, two documents writing the same file, a missing `passthru` entry) stop the build before anything is written or deleted. A page that fails to render is not written; the other pages are, and the build still exits 2.
 
@@ -101,6 +109,7 @@ Notes:
 - `serve` ignores `baseUrl` and previews the site at the root: links get no path prefix and `absUrl()` and `prc.absoluteUrl` use `http://localhost:<port>`. `build` uses the configured value.
 - `serve` and `build --watch` watch every file under the site root except `outputDir`, folders whose name starts with `.` and symbolically linked folders. `outputDir` is read again from `ssg-config.json` on every check (the last one that loaded is kept while the file does not load), so changing it triggers one rebuild into the new folder, not a rebuild loop. The old output folder is left in place and from then on counts as source; delete it.
 - `serve` keeps serving the `outputDir` it read at start, even after `outputDir` changes and the site is rebuilt into the new folder. Stop and restart `serve` to serve the new one.
+- `serve` and `build --watch` keep the HTML converted from each `.md` file and convert a file again only when its modified time changes. Everything else is rebuilt on every change. A plain `build` keeps nothing.
 - The `boxlang` launcher in BoxLang 1.19 splits arguments that contain spaces, so `--source "my site"` does not work through it. `cd` into the site and run the command there instead.
 
 ## Site layout
@@ -114,6 +123,8 @@ my-site/
   tags.bxm                 one page per tag     -> /tag/<tag>/
   feed.bxm                 Atom feed of posts   -> /feed.xml
   sitemap.bxm              sitemap              -> /sitemap.xml
+  llms.bxm                 page list for AI agents -> /llms.txt
+  robots.bxm               crawler rules        -> /robots.txt
   posts/
     hello-world.md         a post               -> /posts/hello-world/
   _includes/
@@ -212,8 +223,10 @@ A leading `.bxm` comment counts as front matter only if it parses as a YAML mapp
 | `excludeFromCollections` | `false` | `true` builds the page but keeps it out of every collection. |
 | `excerpt` | see below | Summary used as `prc.excerpt`, for example in a post list or feed. |
 | `pagination` | | Expands the document into several pages. See [Pagination](#pagination). |
+| `redirectFrom` | | An old URL, or a list of old URLs, that should redirect to this document. See [Redirects](#redirects). |
+| `toc` | see below | Set it to keep the generator from filling `prc.toc`. |
 
-The date of a document is `date`, else `publishDate`, else the date at the start of its file name, else the file's modified time. A value that is not a date is ignored with a warning.
+The date of a document is `date`, else `publishDate`, else the date at the start of its file name, else the file's last commit date or modified time (see [Dates from git](#dates-from-git)). A value that is not a date is ignored with a warning.
 
 A file named `YYYY-MM-DD-name.md` (or `.bxm`), such as `posts/2026-03-01-launch.md`, takes `2026-03-01` as its date when it sets neither `date` nor `publishDate`. A prefix that is not a real date (`2026-13-40-x.md`) is ignored without a warning. The default URL still contains the whole file name (`/posts/2026-03-01-launch/`); use `slug`, `permalink` or a [permalink pattern](#permalink-patterns) to drop the date from it.
 
@@ -230,7 +243,8 @@ Besides its front matter keys, `prc` holds:
 | `excerpt` | A short summary as HTML. See below. |
 | `previous`, `next` | Neighbouring documents of the same type. See below. |
 | `date` | Resolved date (a date object) |
-| `lastModified` | File modified time, ISO 8601 |
+| `toc` | Headings of a `.md` document: a list of `{ level, id, text }`. See below. |
+| `lastModified` | The file's last commit date, or its modified time, ISO 8601. See [Dates from git](#dates-from-git). |
 
 `prc.excerpt` is the `excerpt` front matter key when there is one, from the document, its folder defaults, or its layout or view. Otherwise, when the body contains `<!--more-->`, it is everything before the marker (for `.md` converted to HTML; for `.bxm` the template source before the marker, not executed). Otherwise, for `.md`, it is the first paragraph (`<p>...</p>`) of the converted HTML, and for `.bxm` it is `""`. The marker itself stays in `prc.content`; as an HTML comment it does not show.
 
@@ -243,6 +257,24 @@ Besides its front matter keys, `prc` holds:
 ```
 
 Documents that are not in collections get empty structs. If the front matter already sets `excerpt`, `previous` or `next`, that value is kept as written.
+
+`prc.toc` lists the headings (`h1` to `h6`) of a `.md` document in the order they appear. Each entry is `{ level, id, text }`: `level` is 1 to 6, `id` is the anchor the Markdown converter gave the heading, and `text` is the heading without markup. The list is flat; indent by `level` in the template:
+
+```html
+<ul>
+<bx:loop array="#prc.toc#" item="heading">
+	<li class="toc-level-#heading.level#"><a href="###heading.id#">#heading.text#</a></li>
+</bx:loop>
+</ul>
+```
+
+For `.bxm` documents `prc.toc` is an empty list. A `toc` key in the front matter is kept as written.
+
+### Dates from git
+
+A file's modified time is the time of the checkout on a build server, not the time it was last edited. So when the site root is inside a git repository, the last commit date of a file is used in its place, both for `prc.lastModified` and as the last fallback for the document's date. A file that is untracked or has uncommitted changes keeps its modified time, as does every file when `git` is not installed or the site is not in a repository. `serve` and `build --watch` read the history once per commit and only ask git which files have changed on each rebuild.
+
+A shallow clone does not have the history this needs: when the site has files tracked by git, the build prints one warning and uses modified times. Fetch the full history (`fetch-depth: 0` with `actions/checkout`), or set `"gitDates": false` in `ssg-config.json` to turn git dates off and silence the warning.
 
 ## Folder defaults
 
@@ -315,6 +347,27 @@ The rules:
 
 Two documents that resolve to the same output file fail the build.
 
+### Redirects
+
+When a document moves, list its old URLs in `redirectFrom` and the build writes a small page at each one that sends browsers to the document:
+
+```yaml
+---
+title: About
+redirectFrom:
+  - /about-us/
+  - /company/about.html
+---
+```
+
+This writes `about-us/index.html` and `company/about.html`. Each holds a `<meta http-equiv="refresh">` to the document's `prc.permalink`, a `rel="canonical"` link to it, `noindex`, and a plain link for browsers that do not follow the refresh. A single URL may be written without a list.
+
+- An entry is a path inside the site that ends in `/` or `.html`; a leading `/` is added if missing. It is written without the `baseUrl` path; the link inside it has the path.
+- An entry with a scheme, `?`, `#`, a backslash, an empty segment (`//`) or a `.` or `..` segment, or with any other ending, fails the build naming the document, and so does a value that is not text or a list of text.
+- A redirect that would write a file a document already writes, that another redirect writes, or that `passthru` copies, fails the build before anything is written. File names are compared without regard to case.
+- Redirect pages are not documents: they are in no collection and `list` does not print them.
+- On a paginated document, `redirectFrom` redirects to the first page only.
+
 ### Permalink patterns
 
 The `permalinks` config key maps a document `type` to a URL pattern:
@@ -359,8 +412,11 @@ URLs you write by hand in templates need the prefix too. Use the helpers, callab
 |---|---|---|
 | `relUrl( "/assets/site.css" )` | `/repo/assets/site.css` | `/assets/site.css` |
 | `absUrl( "/feed.xml" )` | `https://user.github.io/repo/feed.xml` | `/feed.xml` |
+| `assetUrl( "/assets/site.css" )` | `/repo/assets/site.css?v=3f2a9c01be` | `/assets/site.css?v=3f2a9c01be` |
 
-A path without a leading `/` gets one. An argument that already has a scheme (`https:`, `mailto:` and so on) or starts with `//` or `#` is returned unchanged by both. `absUrl` returns the same as `relUrl` when `baseUrl` has no scheme and host. A function named `relUrl` or `absUrl` in your `applicationHelper.bxm` replaces the built-in one.
+A path without a leading `/` gets one. An argument that already has a scheme (`https:`, `mailto:` and so on) or starts with `//` or `#` is returned unchanged by both. `absUrl` returns the same as `relUrl` when `baseUrl` has no scheme and host. A function named `relUrl`, `absUrl` or `assetUrl` in your `applicationHelper.bxm` replaces the built-in one.
+
+`assetUrl` is `relUrl` plus `?v=` and the first 10 hex characters of the file's SHA-256, so the URL changes whenever the file does and browsers can cache it for a long time. The path is relative to the site root. When no such file exists there, the result is the same as `relUrl`.
 
 `prc.permalink`, pagination `href`s and the permalinks in `collections` already include the prefix, so use them as they are: `relUrl( prc.permalink )` adds the prefix a second time (`/repo/repo/about/`).
 
@@ -497,7 +553,8 @@ Link to a tag page with the same slug: `<a href="#relUrl( '/tag/' & slugify( tag
 	"tidyHtml": false,
 	"baseUrl": "",
 	"permalinks": {},
-	"taxonomies": []
+	"taxonomies": [],
+	"gitDates": true
 }
 ```
 
@@ -511,6 +568,7 @@ Link to a tag page with the same slug: `<a href="#relUrl( '/tag/' & slugify( tag
 | `baseUrl` | `""` | Public URL of the site (`https://example.com/`, `https://user.github.io/repo/`) or a path prefix (`/repo`). It must start with `http://`, `https://` or a single `/` (not `//`), and contain no `?` or `#`. See [Base URL](#base-url). |
 | `permalinks` | `{}` | Permalink pattern per document type, for example `{ "post": "/:year/:month/:slug/" }`. See [Permalink patterns](#permalink-patterns). |
 | `taxonomies` | `[]` | Front matter keys to group documents by, besides `tags`. See [Taxonomies](#taxonomies). |
+| `gitDates` | `true` | Takes file dates from git history when the site is in a repository. See [Dates from git](#dates-from-git). |
 
 `minify` and `tidyHtml` apply to HTML output only. Invalid JSON, or a value of the wrong type for one of these keys, fails the build with a message naming the key.
 
@@ -528,6 +586,28 @@ Reserved names:
 The starter's `feed.bxm` writes an Atom feed of `collections.post`, newest first, to `/feed.xml`, and the layout links it with `<link rel="alternate" type="application/atom+xml">`. `sitemap.bxm` writes `/sitemap.xml` with one entry per HTML page in `collections.all`, leaving out `404.html`. Both use `layout: none` and `excludeFromCollections: true`. Their entries link to each document's `absoluteUrl`; the feed's own `rel="self"` link is its `prc.absoluteUrl`, and its site link and `<id>` come from `absUrl( '/' )`.
 
 Set `baseUrl` to the site's public URL before publishing. With the default empty `baseUrl`, the links in the feed and sitemap are root-relative paths such as `/posts/hello-world/`, which feed readers and search engines do not accept.
+
+### llms.txt and robots.txt
+
+The starter's `llms.bxm` writes `/llms.txt`: the site title and description from `config.site`, then one line per HTML page in `collections.all`, `- [title](absoluteUrl): description`. It leaves out `404.html` and the later pages of a paginated list, and shows the URL for a page without a title. `robots.bxm` writes `/robots.txt`, which allows every crawler and, when `baseUrl` has a scheme and host, names the sitemap. Both are ordinary templates with `layout: none`; edit or delete them.
+
+## Checking links
+
+```sh
+boxlang module:ssg check
+```
+
+`check` builds the site into `outputDir` exactly as `build` does, then reads every `.html` file it wrote and looks at `href` on `a` and `link` elements and `src` on `img`, `script`, `source`, `iframe`, `video` and `audio`. Each internal URL must lead to a file the build wrote: the file itself, or `index.html` in the folder it names. Relative URLs are resolved against the page they are on, a query string or `#fragment` is ignored, and `%20` and other escapes are decoded first.
+
+```
+index.html: broken link /missing/
+Found 1 broken link(s)
+```
+
+- URLs with a scheme (`https:`, `mailto:` and so on), and those starting with `//`, `#` or `?`, are not checked.
+- With a `baseUrl` path, an internal URL must start with that path; one that does not is reported.
+- Whether a `#fragment` exists on the target page is not checked.
+- Exit code 0 when every link resolves (`Checked <n> links in <m> pages`), 2 when the build fails or a link is broken.
 
 ## Development
 

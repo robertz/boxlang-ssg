@@ -39,6 +39,25 @@ class {
 		if ( !variables.keyExists( "absUrl" ) ) {
 			variables.absUrl = ( required string path ) => isExternal( path ) ? path : origin & builtInRel( path );
 		}
+		if ( !variables.keyExists( "assetUrl" ) ) {
+			var relative = variables.relUrl;
+			var versions = {};
+			variables.assetUrl = ( required string path ) => {
+				if ( isExternal( path ) ) {
+					return path;
+				}
+				var link = relative( path );
+				var file = path.reReplace( "^/+", "" );
+				if ( !len( file ) || file.listToArray( "/" ).find( ".." ) || !fileExists( siteRoot & "/" & file ) ) {
+					return link;
+				}
+				if ( !versions.keyExists( file ) ) {
+					var digest = createObject( "java", "java.security.MessageDigest" ).getInstance( "SHA-256" ).digest( fileReadBinary( siteRoot & "/" & file ) );
+					versions[ file ] = lCase( binaryEncode( digest, "hex" ) ).left( 10 );
+				}
+				return link & "?v=" & versions[ file ];
+			};
+		}
 		return this;
 	}
 

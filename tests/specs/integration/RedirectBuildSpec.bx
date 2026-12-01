@@ -1,0 +1,120 @@
+class extends="testbox.system.BaseSpec" {
+
+	function beforeAll(){
+		variables.tmpRoot = expandPath( "/tests/tmp" ) & "/redirects";
+		if ( directoryExists( variables.tmpRoot ) ) {
+			directoryDelete( variables.tmpRoot, true );
+		}
+		directoryCreate( variables.tmpRoot, true );
+		variables.nl = char( 10 );
+	}
+
+	function afterAll(){
+		if ( directoryExists( variables.tmpRoot ) ) {
+			directoryDelete( variables.tmpRoot, true );
+		}
+	}
+
+	private function copyFixture( required string name ){
+		var target = variables.tmpRoot & "/" & name;
+		directoryCreate( target, true, true );
+		directoryCopy( expandPath( "/tests/fixtures/build-redirects" ), target, true );
+		return target;
+	}
+
+	private function build( required string siteRoot ){
+		return new models.Builder().build( siteRoot, { source : "", verbose : false, drafts : false, port : 8080 } );
+	}
+
+	private function read( required string siteRoot, required string path ){
+		return fileRead( siteRoot & "/_site/" & path, "utf-8" );
+	}
+
+	function run(){
+		describe( "Builder.build with redirectFrom", () => {
+			it( "writes a redirect page at each old URL without adding documents", () => {
+				var root   = copyFixture( "plain" );
+				var result = build( root );
+				expect( result.errors ).toBeEmpty();
+				expect( duplicate( result.written ).sort( "text" ) ).toBe( [
+					"about/index.html",
+					"count/index.html",
+					"legacy/about.html",
+					"old-about/index.html",
+					"p1/index.html",
+					"posts/one/index.html"
+				] );
+				expect( read( root, "old-about/index.html" ) ).toInclude( "url=/about/""" );
+				expect( read( root, "legacy/about.html" ) ).toInclude( "url=/about/""" );
+				expect( read( root, "p1/index.html" ) ).toInclude( "url=/posts/one/""" );
+				expect( read( root, "count/index.html" ) ).toBe( "all=3" );
+			} );
+
+			it( "keeps the redirect file outside the baseUrl path and points it inside", () => {
+				var root = copyFixture( "prefixed" );
+				fileWrite( root & "/ssg-config.json", "{ ""baseUrl"": ""/repo"" }" );
+				var result = build( root );
+				expect( result.errors ).toBeEmpty();
+				expect( result.written ).toInclude( "old-about/index.html" );
+				expect( read( root, "old-about/index.html" ) ).toInclude( "url=/repo/about/""" );
+			} );
+
+			it( "fails before writing when a redirect lands on a file a document writes", () => {
+				var root = copyFixture( "self" );
+				fileWrite( root & "/about.md", "---" & nl & "redirectFrom: /about/" & nl & "---" & nl & "About" & nl );
+				var result = build( root );
+				expect( result.errors.len() ).toBe( 1 );
+				expect( result.errors[ 1 ].file ).toBe( "about.md" );
+				expect( result.errors[ 1 ].message ).toBe( "about.md and redirectFrom in about.md both write about/index.html" );
+				expect( directoryExists( root & "/_site" ) ).toBeFalse();
+			} );
+
+			it( "fails when two redirects differ only by case", () => {
+				var root = copyFixture( "case" );
+				fileWrite( root & "/about.md", "---" & nl & "redirectFrom: /Old/" & nl & "---" & nl & "About" & nl );
+				fileWrite( root & "/posts/one.md", "---" & nl & "redirectFrom: /old/" & nl & "---" & nl & "One" & nl );
+				var result = build( root );
+				expect( result.errors.len() ).toBe( 1 );
+				expect( result.errors[ 1 ].message ).toMatch( "^redirectFrom in (about\.md|posts/one\.md) and redirectFrom in (about\.md|posts/one\.md) both write " );
+				expect( directoryExists( root & "/_site" ) ).toBeFalse();
+			} );
+
+			it( "reports an invalid redirectFrom entry and writes nothing", () => {
+				var root = copyFixture( "invalid" );
+				fileWrite( root & "/about.md", "---" & nl & "redirectFrom: /old" & nl & "---" & nl & "About" & nl );
+				var result = build( root );
+				expect( result.errors.len() ).toBe( 1 );
+				expect( result.errors[ 1 ].file ).toBe( "about.md" );
+				expect( result.errors[ 1 ].message ).toInclude( "redirectFrom entry ""/old""" );
+				expect( directoryExists( root & "/_site" ) ).toBeFalse();
+			} );
+
+			it( "fails before writing when a redirect lands on a file copied by passthru", () => {
+				var root = copyFixture( "passthru" );
+				directoryCreate( root & "/assets", true, true );
+				fileWrite( root & "/assets/old.html", "<p>kept</p>" );
+				fileWrite( root & "/ssg-config.json", "{ ""passthru"": [ ""assets"" ] }" );
+				fileWrite( root & "/about.md", "---" & nl & "redirectFrom: /assets/old.html" & nl & "---" & nl & "About" & nl );
+				var result = build( root );
+				expect( result.errors.len() ).toBe( 1 );
+				expect( result.errors[ 1 ].file ).toBe( "about.md" );
+				expect( result.errors[ 1 ].message ).toBe( "passthru and redirectFrom in about.md both write assets/old.html" );
+				expect( directoryExists( root & "/_site" ) ).toBeFalse();
+			} );
+
+			it( "writes one redirect for a paginated document, to its first page", () => {
+				var root = copyFixture( "paged" );
+				fileWrite(
+					root & "/list.bxm",
+					"<!---" & nl & "permalink: /list/" & nl & "redirectFrom: /old-list/" & nl & "layout: none" & nl & "pagination:" & nl & "  data: [ a, b, c ]" & nl & "--->" & nl & "<p>x</p>" & nl
+				);
+				var result = build( root );
+				expect( result.errors ).toBeEmpty();
+				expect( result.written ).toInclude( "list/page/3/index.html" );
+				expect( result.written.filter( ( path ) => path.find( "old-list" ) ) ).toBe( [ "old-list/index.html" ] );
+				expect( read( root, "old-list/index.html" ) ).toInclude( "url=/list/""" );
+			} );
+		} );
+	}
+
+}

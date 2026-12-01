@@ -10,7 +10,8 @@ class {
 			tidyHtml   : false,
 			baseUrl    : "",
 			permalinks : {},
-			taxonomies : []
+			taxonomies : [],
+			gitDates   : true
 		};
 
 		var configFile = root & "/ssg-config.json";
@@ -57,7 +58,7 @@ class {
 	}
 
 	private function validateTypes( required struct cfg ){
-		for ( var key in [ "outputDir", "passthru", "ignore", "minify", "tidyHtml", "baseUrl", "permalinks", "taxonomies" ] ) {
+		for ( var key in [ "outputDir", "passthru", "ignore", "minify", "tidyHtml", "baseUrl", "permalinks", "taxonomies", "gitDates" ] ) {
 			if ( !cfg.keyExists( key ) ) {
 				throw( type = "ssg.ConfigError", message = "ssg-config.json: #key# must not be null" );
 			}
@@ -70,7 +71,7 @@ class {
 				throw( type = "ssg.ConfigError", message = "ssg-config.json: #key# must be an array of strings" );
 			}
 		}
-		for ( var key in [ "minify", "tidyHtml" ] ) {
+		for ( var key in [ "minify", "tidyHtml", "gitDates" ] ) {
 			if ( !isInstanceOf( cfg[ key ], "java.lang.Boolean" ) ) {
 				throw( type = "ssg.ConfigError", message = "ssg-config.json: #key# must be true or false" );
 			}

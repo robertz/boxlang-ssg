@@ -42,6 +42,8 @@ class {
 				return runBuild( parsed );
 			case "serve":
 				return runServe( parsed );
+			case "check":
+				return runCheck( parsed );
 			case "list":
 				return runList( parsed );
 			case "clean":
@@ -214,6 +216,10 @@ class {
 	}
 
 	private function buildOnce( required string siteRoot, required struct options ){
+		return buildAndReport( siteRoot, options ).errors.len() ? 2 : 0;
+	}
+
+	private function buildAndReport( required string siteRoot, required struct options ){
 		var started = getTickCount();
 		var result  = new Builder().build( siteRoot, options );
 
@@ -221,7 +227,7 @@ class {
 		printProblems( result.errors );
 		if ( result.errors.len() ) {
 			out( "Build failed with #result.errors.len()# error(s)" );
-			return 2;
+			return result;
 		}
 
 		if ( options.verbose ) {
@@ -230,6 +236,35 @@ class {
 			}
 		}
 		out( "Built #result.written.len()# files in #getTickCount() - started# ms" );
+		return result;
+	}
+
+	private function runCheck( required struct parsed ){
+		if ( !dependenciesPresent() ) {
+			return 2;
+		}
+
+		var siteRoot = resolveSiteRoot( parsed.options );
+		if ( !directoryExists( siteRoot ) ) {
+			out( "Source directory does not exist: " & siteRoot );
+			return 1;
+		}
+
+		var result = buildAndReport( siteRoot, parsed.options );
+		if ( result.errors.len() ) {
+			return 2;
+		}
+
+		var config  = new Config().load( siteRoot, new Builder().configOverrides( parsed.options ) );
+		var checked = new LinkChecker().check( config.outputPath, result.written, config.__ssg.pathPrefix ?: "" );
+		for ( var item in checked.broken ) {
+			out( "#item.file#: broken link #item.url#" );
+		}
+		if ( checked.broken.len() ) {
+			out( "Found #checked.broken.len()# broken link(s)" );
+			return 2;
+		}
+		out( "Checked #checked.links# links in #checked.pages# pages" );
 		return 0;
 	}
 
@@ -393,6 +428,7 @@ class {
 		out( "  init [dir]   Copy the starter site into dir (default: current directory)" );
 		out( "  build        Build the site into its outputDir" );
 		out( "  serve        Build, serve and rebuild on change" );
+		out( "  check        Build, then report internal links that point at no file" );
 		out( "  list         List the documents that would be built" );
 		out( "  clean        Delete the outputDir" );
 		out( "  new <title>  Create a document (default: posts/<title-slug>.md)" );

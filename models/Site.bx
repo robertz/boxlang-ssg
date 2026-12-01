@@ -10,11 +10,17 @@ class {
 		var templates = [];
 		var folders   = {};
 		var taxonomies = config.taxonomies ?: [];
+		var gitDates   = {};
+		if ( config.gitDates ?: true ) {
+			var fromGit = options.keyExists( "gitCache" ) ? new GitDates().load( root, options.gitCache ) : new GitDates().load( root );
+			gitDates    = fromGit.dates;
+			warnings.append( fromGit.warnings, true );
+		}
 
 		for ( var inFile in new Discovery().find( config ) ) {
 			try {
 				var defaults = folderDefaults( root, parentDir( inFile ), folders, errors );
-				var prc      = buildPrc( root, inFile, includes, defaults, config.permalinks ?: {}, errors, warnings );
+				var prc      = buildPrc( root, inFile, includes, defaults, config.permalinks ?: {}, errors, warnings, gitDates, options );
 				if ( !prc.isEmpty() && taxonomies.len() && lCase( trim( prc.type ) ) == "taxonomies" ) {
 					throw( type = "ssg.ConfigError", message = "type ""taxonomies"" is reserved for collections.taxonomies while taxonomies are configured in ssg-config.json; use another type" );
 				}
@@ -119,7 +125,9 @@ class {
 		required struct inherited,
 		required struct permalinks,
 		required array errors,
-		required array warnings
+		required array warnings,
+		struct gitDates = {},
+		struct options = {}
 	){
 		var absolute = root & "/" & inFile;
 		var parsed   = parseFile( absolute, inFile, errors, warnings );
@@ -130,7 +138,7 @@ class {
 		// built-in defaults, then layout and view front matter, which only fill keys still missing. Built-ins
 		// come before layout/view so that a layout cannot set title, type, view and the like (1.0 behaviour).
 		var data     = withDefaults( inherited, parsed.data );
-		var modified = getFileInfo( absolute ).lastModified;
+		var modified = gitDates[ inFile ] ?: getFileInfo( absolute ).lastModified;
 		var defaults = {
 			"build_start"            : "",
 			"fileSlug"               : getFileFromPath( inFile ).listFirst( "." ),
@@ -162,7 +170,7 @@ class {
 		}
 
 		var isMarkdown         = !inFile.lCase().endsWith( ".bxm" );
-		prc.content            = isMarkdown ? markdown( parsed.body ) : parsed.body;
+		prc.content            = isMarkdown ? convert( absolute, parsed.body, options ) : parsed.body;
 		prc.date               = resolveDate( data, modified, inFile, warnings );
 		prc._explicitPermalink = data.keyExists( "permalink" ) && isSimpleValue( data.permalink ) && len( trim( data.permalink ) );
 
@@ -175,6 +183,9 @@ class {
 		}
 		if ( !len( prc.view ) ) {
 			prc.view = prc.type;
+		}
+		if ( !prc.keyExists( "toc" ) ) {
+			prc.toc = isMarkdown ? new Toc().fromHtml( prc.content ) : [];
 		}
 		if ( !prc.keyExists( "excerpt" ) ) {
 			prc.excerpt = excerptOf( parsed.body, prc.content, isMarkdown );
@@ -189,6 +200,21 @@ class {
 		prc.append( new Permalinks().resolve( inFile, meta ) );
 
 		return prc;
+	}
+
+	// Only a watcher passes markdownCache; a one-shot build has nothing to reuse.
+	private function convert( required string absolute, required string body, required struct options ){
+		if ( !options.keyExists( "markdownCache" ) ) {
+			return markdown( body );
+		}
+		var stamp = createObject( "java", "java.io.File" ).init( absolute ).lastModified();
+		var entry = options.markdownCache[ absolute ] ?: {};
+		if ( !entry.isEmpty() && entry.modified == stamp ) {
+			return entry.html;
+		}
+		var html = markdown( body );
+		options.markdownCache[ absolute ] = { modified : stamp, html : html };
+		return html;
 	}
 
 	private function excerptOf( required string body, required string content, required boolean isMarkdown ){

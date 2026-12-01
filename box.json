@@ -1,7 +1,7 @@
 {
     "name":"BoxLang SSG",
     "slug":"boxlang-ssg",
-    "version":"1.1.1",
+    "version":"1.2.0",
     "type":"boxlang-modules",
     "location":"forgeboxStorage",
     "homepage":"https://github.com/robertz/boxlang-ssg",
@@ -21,7 +21,8 @@
     ],
     "boxlang":{
         "moduleName":"ssg",
-        "minimumVersion":"1.19.0"
+        "minimumVersion":"1.19.0",
+        "executable":"ssg"
     },
     "dependencies":{
         "bx-yaml":"^1.2.0",

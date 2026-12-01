@@ -1,0 +1,210 @@
+class extends="testbox.system.BaseSpec" {
+
+	function beforeAll(){
+		variables.nl      = char( 10 );
+		variables.hasGit  = gitWorks();
+		variables.tmpRoot = expandPath( "/tests/tmp" ) & "/gitdates";
+		if ( directoryExists( variables.tmpRoot ) ) {
+			directoryDelete( variables.tmpRoot, true );
+		}
+		directoryCreate( variables.tmpRoot, true );
+
+		variables.outside = getTempDirectory().reReplace( "[/\\]+$", "" ) & "/boxlang-ssg-gitdates-" & createUUID();
+		directoryCreate( variables.outside, true );
+		fileWrite( variables.outside & "/a.md", "A" & nl );
+
+		if ( !variables.hasGit ) {
+			return;
+		}
+		variables.repo = variables.tmpRoot & "/repo";
+		directoryCreate( variables.repo & "/site/posts", true );
+		fileWrite( repo & "/site/a.md", "---" & nl & "title: A" & nl & "---" & nl & "A" & nl );
+		fileWrite( repo & "/site/posts/my page é.md", "Spaced" & nl );
+		fileWrite( repo & "/outside.md", "Outside" & nl );
+		sh( repo, "git init -q . && git add -A && " & commit( "2026-02-03T12:00:00+00:00", "first" ) );
+		fileWrite( repo & "/site/b.md", "B" & nl );
+		fileWrite( repo & "/site/a.md", "---" & nl & "title: A" & nl & "---" & nl & "A changed" & nl );
+		sh( repo, "git add -A && " & commit( "2026-03-04T12:00:00+00:00", "second" ) );
+		fileWrite( repo & "/site/b.md", "B edited, not committed" & nl );
+		fileWrite( repo & "/site/untracked.md", "New" & nl );
+		for ( var path in directoryList( repo & "/site", true, "path", "*.md" ) ) {
+			createObject( "java", "java.io.File" ).init( path ).setLastModified( parseDateTime( "2020-06-15 12:00:00" ).getTime() );
+		}
+	}
+
+	function afterAll(){
+		for ( var dir in [ variables.tmpRoot, variables.outside ] ) {
+			if ( directoryExists( dir ) ) {
+				directoryDelete( dir, true );
+			}
+		}
+	}
+
+	private function gitWorks(){
+		try {
+			return systemExecute( name = "git", arguments = [ "--version" ] ).exitCode == 0;
+		} catch ( any e ) {
+			return false;
+		}
+	}
+
+	private function commit( required string when, required string message ){
+		return "GIT_AUTHOR_DATE=#when# GIT_COMMITTER_DATE=#when# git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -q -m #message#";
+	}
+
+	private function sh( required string dir, required string command ){
+		var result = systemExecute( name = "sh", arguments = [ "-c", command ], directory = dir );
+		if ( result.exitCode != 0 ) {
+			throw( message = "setup command failed: " & command & " :: " & result.error & result.output );
+		}
+		return result.output;
+	}
+
+	private function ymd( required any value ){
+		return dateTimeFormat( value, "yyyy-MM-dd" );
+	}
+
+	private function loadSite( required struct overrides ){
+		var config = new models.Config().load( variables.repo & "/site", overrides );
+		var site   = new models.Site().load( config, { drafts : false } );
+		expect( site.errors ).toBeEmpty();
+		var byFile = {};
+		for ( var prc in site.templates ) {
+			byFile[ prc.inFile ] = prc;
+		}
+		return { site : site, prc : byFile };
+	}
+
+	function run(){
+		describe( "GitDates parsing", () => {
+			it( "parseLog keeps the newest date of each path under the prefix", () => {
+				var output = char( 1 ) & "2026-03-02T10:00:00+00:00" & nl & nl & "site/a.md" & nl & "site/b c.md" & nl
+					& char( 1 ) & "2026-01-01T09:00:00+00:00" & nl & nl & "site/a.md" & nl & "other/c.md" & nl;
+				var dates = new models.GitDates().parseLog( output, "site/" );
+				expect( dates.keyArray().sort( "text" ) ).toBe( [ "a.md", "b c.md" ] );
+				expect( ymd( dates[ "a.md" ] ) ).toBe( "2026-03-02" );
+			} );
+
+			it( "parseLog with an empty prefix keeps every path", () => {
+				var dates = new models.GitDates().parseLog( char( 1 ) & "2026-03-02T10:00:00+00:00" & nl & nl & "a.md" & nl & "posts/b.md" & nl, "" );
+				expect( dates.keyArray().sort( "text" ) ).toBe( [ "a.md", "posts/b.md" ] );
+			} );
+
+			it( "parseStatus lists changed and untracked paths under the prefix, unquoted", () => {
+				var output = " M site/a.md" & nl & "?? ""site/new file.md""" & nl & "A  other/x.md" & nl;
+				expect( new models.GitDates().parseStatus( output, "site/" ) ).toBe( [ "a.md", "new file.md" ] );
+			} );
+		} );
+
+		describe( "GitDates.load", () => {
+			it( "is empty and silent for a folder outside any repository", () => {
+				expect( new models.GitDates().load( variables.outside ) ).toBe( { dates : {}, warnings : [] } );
+			} );
+
+			it( "is empty and silent for a folder that does not exist", () => {
+				expect( new models.GitDates().load( variables.outside & "/nope" ) ).toBe( { dates : {}, warnings : [] } );
+			} );
+
+			it( "maps committed, unchanged files to their last commit date, relative to the site root", () => {
+				if ( !variables.hasGit ) {
+					skip( "git is not available" );
+				}
+				var loaded = new models.GitDates().load( variables.repo & "/site" );
+				expect( loaded.warnings ).toBeEmpty();
+				expect( loaded.dates.keyArray().sort( "text" ) ).toBe( [ "a.md", "posts/my page é.md" ] );
+				expect( ymd( loaded.dates[ "a.md" ] ) ).toBe( "2026-03-04" );
+				expect( ymd( loaded.dates[ "posts/my page é.md" ] ) ).toBe( "2026-02-03" );
+			} );
+
+			it( "keeps the history in a cache while HEAD is unchanged and still sees new edits", () => {
+				if ( !variables.hasGit ) {
+					skip( "git is not available" );
+				}
+				var cached = variables.tmpRoot & "/cached";
+				sh( variables.tmpRoot, "git clone -q file://#variables.repo# cached" );
+				var cache  = {};
+				var git    = new models.GitDates();
+				var first  = git.load( cached & "/site", cache );
+				expect( first.dates.keyArray().sort( "text" ) ).toBe( [ "a.md", "b.md", "posts/my page é.md" ] );
+				expect( cache.history.keyExists( "b.md" ) ).toBeTrue();
+				cache.history[ "a.md" ] = parseDateTime( "2001-01-01T12:00:00+00:00" );
+				fileWrite( cached & "/site/posts/my page é.md", "edited" & nl );
+				var second = git.load( cached & "/site", cache );
+				expect( ymd( second.dates[ "a.md" ] ) ).toBe( "2001-01-01" );
+				expect( second.dates.keyExists( "posts/my page é.md" ) ).toBeFalse();
+				expect( cache.history.keyExists( "posts/my page é.md" ) ).toBeTrue();
+				sh( cached, "git add -A && " & commit( "2026-05-06T12:00:00+00:00", "third" ) );
+				var third = git.load( cached & "/site", cache );
+				expect( ymd( third.dates[ "a.md" ] ) ).toBe( "2026-03-04" );
+				expect( ymd( third.dates[ "posts/my page é.md" ] ) ).toBe( "2026-05-06" );
+			} );
+
+			it( "warns and gives no dates for a shallow clone", () => {
+				if ( !variables.hasGit ) {
+					skip( "git is not available" );
+				}
+				var shallow = variables.tmpRoot & "/shallow";
+				sh( variables.tmpRoot, "git clone -q --depth 1 file://#variables.repo# shallow" );
+				var loaded = new models.GitDates().load( shallow & "/site" );
+				expect( loaded.dates ).toBeEmpty();
+				expect( loaded.warnings.len() ).toBe( 1 );
+				expect( loaded.warnings[ 1 ].file ).toBe( "ssg-config.json" );
+				expect( loaded.warnings[ 1 ].message ).toInclude( "shallow" );
+			} );
+
+			it( "stays silent in a shallow clone for a site folder with no tracked files", () => {
+				if ( !variables.hasGit ) {
+					skip( "git is not available" );
+				}
+				var shallow = variables.tmpRoot & "/shallow-untracked";
+				sh( variables.tmpRoot, "git clone -q --depth 1 file://#variables.repo# shallow-untracked" );
+				directoryCreate( shallow & "/scratch", true );
+				fileWrite( shallow & "/scratch/a.md", "A" & nl );
+				expect( new models.GitDates().load( shallow & "/scratch" ) ).toBe( { dates : {}, warnings : [] } );
+			} );
+		} );
+
+		describe( "Config gitDates", () => {
+			it( "defaults to true and accepts false", () => {
+				expect( new models.Config().load( variables.outside ).gitDates ).toBeTrue();
+				expect( new models.Config().load( variables.outside, { gitDates : false } ).gitDates ).toBeFalse();
+			} );
+
+			it( "rejects a value that is not true or false", () => {
+				expect( () => new models.Config().load( variables.outside, { gitDates : "yes" } ) )
+					.toThrow( type = "ssg.ConfigError", regex = "ssg-config\.json: gitDates must be true or false" );
+			} );
+		} );
+
+		describe( "Site dates from git", () => {
+			it( "uses the commit date for lastModified and for a document without a date", () => {
+				if ( !variables.hasGit ) {
+					skip( "git is not available" );
+				}
+				var loaded = loadSite( {} );
+				expect( loaded.prc[ "a.md" ].lastModified ).toMatch( "^2026-03-04" );
+				expect( ymd( loaded.prc[ "a.md" ].date ) ).toBe( "2026-03-04" );
+				expect( ymd( loaded.prc[ "posts/my page é.md" ].date ) ).toBe( "2026-02-03" );
+			} );
+
+			it( "uses the file time for changed and untracked files", () => {
+				if ( !variables.hasGit ) {
+					skip( "git is not available" );
+				}
+				var loaded = loadSite( {} );
+				expect( loaded.prc[ "b.md" ].lastModified ).toMatch( "^2020-06-15" );
+				expect( ymd( loaded.prc[ "untracked.md" ].date ) ).toBe( "2020-06-15" );
+			} );
+
+			it( "uses the file time everywhere when gitDates is false", () => {
+				if ( !variables.hasGit ) {
+					skip( "git is not available" );
+				}
+				var loaded = loadSite( { gitDates : false } );
+				expect( loaded.prc[ "a.md" ].lastModified ).toMatch( "^2020-06-15" );
+				expect( ymd( loaded.prc[ "a.md" ].date ) ).toBe( "2020-06-15" );
+			} );
+		} );
+	}
+
+}

@@ -1,0 +1,86 @@
+class extends="testbox.system.BaseSpec" {
+
+	function beforeAll(){
+		variables.nl      = char( 10 );
+		variables.tmpRoot = expandPath( "/tests/tmp" ) & "/starter-text";
+		if ( directoryExists( variables.tmpRoot ) ) {
+			directoryDelete( variables.tmpRoot, true );
+		}
+		directoryCreate( variables.tmpRoot, true );
+		variables.plain    = buildStarter( "plain", "" );
+		variables.absolute = buildStarter( "absolute", "https://example.com/blog/" );
+	}
+
+	function afterAll(){
+		if ( directoryExists( variables.tmpRoot ) ) {
+			directoryDelete( variables.tmpRoot, true );
+		}
+	}
+
+	private function buildStarter( required string name, required string baseUrl ){
+		var root = variables.tmpRoot & "/" & name;
+		directoryCreate( root, true, true );
+		directoryCopy( expandPath( "/" ) & "starter", root, true );
+		var siteConfig     = jsonDeserialize( fileRead( root & "/ssg-config.json", "utf-8" ) );
+		siteConfig.baseUrl = baseUrl;
+		fileWrite( root & "/ssg-config.json", jsonSerialize( siteConfig ), "utf-8" );
+		var result = new models.Builder().build( root, { source : "", verbose : false, drafts : false, port : 8080 } );
+		expect( result.errors ).toBeEmpty();
+		expect( result.warnings ).toBeEmpty();
+		return root;
+	}
+
+	private function read( required string root, required string path ){
+		return fileRead( root & "/_site/" & path, "utf-8" );
+	}
+
+	function run(){
+		describe( "starter llms.txt", () => {
+			it( "starts with the site title and description and lists pages by title", () => {
+				var lines = read( variables.plain, "llms.txt" ).listToArray( nl );
+				expect( lines[ 1 ] ).toBe( char( 35 ) & " My awesome site" );
+				expect( lines ).toInclude( "> My site description" );
+				expect( lines ).toInclude( char( 35 ) & char( 35 ) & " Pages" );
+				expect( lines ).toInclude( "- [Hello World](/posts/hello-world/): The first sample post in the boxlang-ssg starter" );
+			} );
+
+			it( "leaves out the 404 page and non-HTML files", () => {
+				var text = read( variables.plain, "llms.txt" );
+				for ( var absent in [ "404", "feed.xml", "sitemap.xml", "llms.txt", "robots.txt" ] ) {
+					expect( text ).notToInclude( absent );
+				}
+			} );
+
+			it( "lists a paged list once and every one-per-item page", () => {
+				var text = read( variables.plain, "llms.txt" );
+				expect( text ).toInclude( "- [Jokes](/jokes/)" );
+				expect( text ).notToInclude( "/jokes/page/2/" );
+				expect( text ).toInclude( "(/tag/boxlang/)" );
+				expect( text ).toInclude( "(/tag/news/)" );
+			} );
+
+			it( "uses absolute links when baseUrl has a host", () => {
+				expect( read( variables.absolute, "llms.txt" ) ).toInclude( "(https://example.com/blog/posts/hello-world/)" );
+			} );
+
+			it( "has no blank first line and no HTML", () => {
+				var text = read( variables.plain, "llms.txt" );
+				expect( text.left( 1 ) ).toBe( char( 35 ) );
+				expect( text ).notToInclude( "<" );
+			} );
+		} );
+
+		describe( "starter robots.txt", () => {
+			it( "allows everything and names no sitemap without a site URL", () => {
+				var lines = read( variables.plain, "robots.txt" ).listToArray( nl );
+				expect( lines ).toBe( [ "User-agent: *", "Allow: /" ] );
+			} );
+
+			it( "names the sitemap when baseUrl has a host", () => {
+				var lines = read( variables.absolute, "robots.txt" ).listToArray( nl );
+				expect( lines ).toBe( [ "User-agent: *", "Allow: /", "Sitemap: https://example.com/blog/sitemap.xml" ] );
+			} );
+		} );
+	}
+
+}
