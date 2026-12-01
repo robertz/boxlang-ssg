@@ -1,0 +1,67 @@
+class extends="testbox.system.BaseSpec" {
+
+	function beforeAll(){
+		variables.root = expandPath( "/tests/tmp" ) & "/toc";
+		if ( directoryExists( variables.root ) ) {
+			directoryDelete( variables.root, true );
+		}
+		directoryCreate( variables.root, true );
+		var nl = char( 10 );
+		var h  = char( 35 );
+		fileWrite( root & "/doc.md", "---" & nl & "title: Doc" & nl & "---" & nl & h & h & " One" & nl & nl & "text" & nl & nl & h & h & h & " Two *more*" & nl );
+		fileWrite( root & "/plain.md", "Just text" & nl );
+		fileWrite( root & "/off.md", "---" & nl & "toc: false" & nl & "---" & nl & h & h & " Hidden" & nl );
+		fileWrite( root & "/markup.bxm", "<h2 id=""x"">X</h2>" & nl );
+	}
+
+	function afterAll(){
+		if ( directoryExists( variables.root ) ) {
+			directoryDelete( variables.root, true );
+		}
+	}
+
+	private function prcOf( required string inFile ){
+		var site = new models.Site().load( new models.Config().load( variables.root ), { drafts : false } );
+		expect( site.errors ).toBeEmpty();
+		return site.templates.filter( ( prc ) => prc.inFile == inFile )[ 1 ];
+	}
+
+	function run(){
+		describe( "Toc.fromHtml", () => {
+			it( "lists headings that have an id, in order, with level and plain text", () => {
+				var toc = new models.Toc().fromHtml( "<h2 id=""a"">A <em>b</em></h2><p>x</p><h3 id=""c"">C</h3><h4>no id</h4><h1 id=""top"">Top</h1>" );
+				expect( toc ).toBe( [
+					{ "level" : 2, "id" : "a", "text" : "A b" },
+					{ "level" : 3, "id" : "c", "text" : "C" },
+					{ "level" : 1, "id" : "top", "text" : "Top" }
+				] );
+			} );
+
+			it( "is empty for HTML without headings", () => {
+				var toc = new models.Toc();
+				expect( toc.fromHtml( "" ) ).toBe( [] );
+				expect( toc.fromHtml( "<p>x</p>" ) ).toBe( [] );
+			} );
+		} );
+
+		describe( "prc.toc", () => {
+			it( "holds the headings of a Markdown document", () => {
+				var toc = prcOf( "doc.md" ).toc;
+				expect( toc ).toBe( [
+					{ "level" : 2, "id" : "one", "text" : "One" },
+					{ "level" : 3, "id" : "two-more", "text" : "Two more" }
+				] );
+			} );
+
+			it( "is an empty list for Markdown without headings and for .bxm documents", () => {
+				expect( prcOf( "plain.md" ).toc ).toBe( [] );
+				expect( prcOf( "markup.bxm" ).toc ).toBe( [] );
+			} );
+
+			it( "keeps a toc value set in front matter", () => {
+				expect( prcOf( "off.md" ).toc ).toBeFalse();
+			} );
+		} );
+	}
+
+}

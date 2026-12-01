@@ -176,6 +176,9 @@ class {
 		if ( !len( prc.view ) ) {
 			prc.view = prc.type;
 		}
+		if ( !prc.keyExists( "toc" ) ) {
+			prc.toc = isMarkdown ? new Toc().fromHtml( prc.content ) : [];
+		}
 		if ( !prc.keyExists( "excerpt" ) ) {
 			prc.excerpt = excerptOf( parsed.body, prc.content, isMarkdown );
 		}
