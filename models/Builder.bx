@@ -20,7 +20,10 @@ class {
 			return result;
 		}
 
-		result.errors.append( findCollisions( site.templates ), true );
+		var redirects = new Redirects();
+		var planned   = redirects.plan( site.templates );
+		result.errors.append( planned.errors, true );
+		result.errors.append( findCollisions( site.templates, planned.files ), true );
 		result.errors.append( findMissingPassthru( config ), true );
 		if ( result.errors.len() ) {
 			return result;
@@ -61,6 +64,13 @@ class {
 			result.written.append( prc.outFile );
 		}
 
+		for ( var redirect in planned.files ) {
+			var target = config.outputPath & "/" & redirect.outFile;
+			directoryCreate( getDirectoryFromPath( target ), true, true );
+			fileWrite( target, redirects.html( redirect.target ), "utf-8" );
+			result.written.append( redirect.outFile );
+		}
+
 		return result;
 	}
 
@@ -85,7 +95,7 @@ class {
 		}
 	}
 
-	private function findCollisions( required array templates ){
+	private function findCollisions( required array templates, array redirects = [] ){
 		var errors = [];
 		var owners = {};
 		for ( var prc in templates ) {
@@ -98,6 +108,18 @@ class {
 				continue;
 			}
 			owners[ key ] = prc;
+		}
+		for ( var redirect in redirects ) {
+			var key   = lCase( redirect.outFile );
+			var label = "redirectFrom in " & redirect.inFile;
+			if ( owners.keyExists( key ) ) {
+				errors.append( {
+					file    : redirect.inFile,
+					message : "#owners[ key ].__redirectLabel ?: owners[ key ].inFile# and #label# both write #redirect.outFile#"
+				} );
+				continue;
+			}
+			owners[ key ] = { inFile : redirect.inFile, __redirectLabel : label };
 		}
 		return errors;
 	}

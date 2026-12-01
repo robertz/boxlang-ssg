@@ -1,0 +1,72 @@
+class extends="testbox.system.BaseSpec" {
+
+	private function plan( required any redirectFrom ){
+		return new models.Redirects().plan( [ { inFile : "about.md", permalink : "/about/", redirectFrom : redirectFrom } ] );
+	}
+
+	function run(){
+		describe( "Redirects.plan", () => {
+			it( "writes index.html under an entry ending in / and the path itself for an .html entry", () => {
+				var result = plan( [ "/old-about/", "legacy/about.html" ] );
+				expect( result.errors ).toBeEmpty();
+				expect( result.files.map( ( file ) => file.outFile ) ).toBe( [ "old-about/index.html", "legacy/about.html" ] );
+				expect( result.files.map( ( file ) => file.target ) ).toBe( [ "/about/", "/about/" ] );
+				expect( result.files[ 1 ].inFile ).toBe( "about.md" );
+			} );
+
+			it( "reads a single string as one entry", () => {
+				var result = plan( "/p1/" );
+				expect( result.errors ).toBeEmpty();
+				expect( result.files.map( ( file ) => file.outFile ) ).toBe( [ "p1/index.html" ] );
+			} );
+
+			it( "gives no files for a document without redirectFrom or with an empty one", () => {
+				var redirects = new models.Redirects();
+				expect( redirects.plan( [ { inFile : "a.md", permalink : "/a/" } ] ) ).toBe( { files : [], errors : [] } );
+				expect( redirects.plan( [ { inFile : "a.md", permalink : "/a/", redirectFrom : javacast( "null", "" ) } ] ).files ).toBeEmpty();
+				expect( plan( [] ) ).toBe( { files : [], errors : [] } );
+			} );
+
+			it( "redirects only from the first page of a paginated document", () => {
+				var pages = [ 1, 2, 3 ].map( ( number ) => {
+					return { inFile : "list.bxm", permalink : "/list/" & ( number > 1 ? "page/#number#/" : "" ), redirectFrom : "/old-list/", paginationInfo : { pageNumber : number } };
+				} );
+				var result = new models.Redirects().plan( pages );
+				expect( result.errors ).toBeEmpty();
+				expect( result.files.len() ).toBe( 1 );
+				expect( result.files[ 1 ].target ).toBe( "/list/" );
+			} );
+
+			it( "rejects a value that is not a path or a list of paths", () => {
+				for ( var bad in [ 42, { a : 1 }, [ "/ok/", 7 ] ] ) {
+					var result = plan( bad );
+					expect( result.files ).toBeEmpty();
+					expect( result.errors.len() ).toBe( 1 );
+					expect( result.errors[ 1 ].file ).toBe( "about.md" );
+					expect( result.errors[ 1 ].message ).toMatch( "^redirectFrom must be a URL path or a list of URL paths" );
+				}
+			} );
+
+			it( "rejects an entry that is not a site path ending in / or .html", () => {
+				for ( var bad in [ "", "  ", "https://x.com/a/", "//x.com/a/", "/a?b", "/a/" & char( 35 ) & "top", "/a/../b/", "/old", "/feed.xml" ] ) {
+					var result = plan( [ bad ] );
+					expect( result.files ).toBeEmpty( bad );
+					expect( result.errors.len() ).toBe( 1, bad );
+					expect( result.errors[ 1 ].file ).toBe( "about.md" );
+					expect( result.errors[ 1 ].message ).toBe( "redirectFrom entry ""#bad#"" must be a path inside the site ending in / or .html" );
+				}
+			} );
+		} );
+
+		describe( "Redirects.html", () => {
+			it( "links and refreshes to the target, HTML-encoded", () => {
+				var html = new models.Redirects().html( "/a/?x=1&y=""2""" );
+				expect( html ).toInclude( "<meta http-equiv=""refresh"" content=""0; url=/a/?x=1&amp;y=&quot;2&quot;"">" );
+				expect( html ).toInclude( "<link rel=""canonical"" href=""/a/?x=1&amp;y=&quot;2&quot;"">" );
+				expect( html ).toInclude( "<meta name=""robots"" content=""noindex"">" );
+				expect( html ).toInclude( "<a href=""/a/?x=1&amp;y=&quot;2&quot;"">" );
+			} );
+		} );
+	}
+
+}
