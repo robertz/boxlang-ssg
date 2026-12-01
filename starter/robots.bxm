@@ -1,0 +1,12 @@
+<!---
+layout: none
+permalink: /robots.txt
+excludeFromCollections: true
+--->
+<bx:script>
+	lines = [ "User-agent: *", "Allow: /" ];
+	if ( len( config.siteUrl ) ) {
+		lines.append( "Sitemap: " & absUrl( "/sitemap.xml" ) );
+	}
+</bx:script>
+<bx:output>#lines.toList( char( 10 ) )#</bx:output>
