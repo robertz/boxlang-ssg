@@ -138,6 +138,35 @@ else
 	pass "check"
 fi
 
+# Processes sharing a site must take turns with its output directory. Each gets its own BoxLang
+# home, because BoxLang itself writes to its home at startup.
+cp -R site shared-site
+for i in $( seq 150 ); do
+	printf -- '---\ntitle: Post %s\ntype: post\ndate: 2024-01-01\n---\n\nText\n' "$i" > "shared-site/posts/shared-$i.md"
+done
+SHARED_PIDS=()
+for i in 1 2 3; do
+	mkdir -p "shared-home-$i"
+	(
+		for run in 1 2; do
+			BOXLANG_HOME="$SMOKE_DIR/shared-home-$i" boxlang module:ssg check --source shared-site || exit 1
+		done
+	) > "shared-$i.log" 2>&1 &
+	SHARED_PIDS+=( $! )
+done
+SHARED_FAILED=0
+for i in 1 2 3; do
+	if ! wait "${SHARED_PIDS[$(( i - 1 ))]}"; then
+		cat "shared-$i.log"
+		SHARED_FAILED=1
+	fi
+done
+if [[ "$SHARED_FAILED" != "0" ]]; then
+	fail "check in three processes at once: a process failed"
+else
+	pass "check in three processes at once"
+fi
+
 NEW_OUT="$( boxlang module:ssg new "Smoke Test: One" --draft --source site 2>&1 )"
 NEW_CODE=$?
 if [[ "$NEW_CODE" != "0" || "$NEW_OUT" != "posts/smoke-test-one.md" ]]; then

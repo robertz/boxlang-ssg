@@ -4,6 +4,7 @@ class {
 		variables.printer       = printer;
 		variables.markdownCache = {};
 		variables.gitCache      = {};
+		variables.lastFailure   = "";
 		return this;
 	}
 
@@ -13,7 +14,7 @@ class {
 		var buildOptions = structCopy( options );
 		buildOptions.markdownCache = variables.markdownCache;
 		buildOptions.gitCache      = variables.gitCache;
-		var result = builder.build( siteRoot, buildOptions );
+		var result = new OutputLock().run( siteRoot, () => builder.build( siteRoot, buildOptions ) );
 		for ( var line in builder.problemLines( result.warnings ) ) {
 			variables.printer( line );
 		}
@@ -58,7 +59,17 @@ class {
 		if ( !changed( before, after ) ) {
 			return before;
 		}
-		build( siteRoot, options, "Rebuilt" );
+		try {
+			build( siteRoot, options, "Rebuilt" );
+		} catch ( any e ) {
+			// returning the old snapshot makes the next poll try again
+			if ( e.message != variables.lastFailure ) {
+				variables.printer( "Rebuild failed, retrying: " & e.message );
+				variables.lastFailure = e.message;
+			}
+			return before;
+		}
+		variables.lastFailure = "";
 		afterRebuild();
 		return after;
 	}

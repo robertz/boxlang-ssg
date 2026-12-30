@@ -146,6 +146,40 @@ class extends="testbox.system.BaseSpec" {
 				expect( calls ).toHaveLength( 2 );
 			} );
 
+			it( "poll survives an unexpected error, reports it once and retries until the rebuild works", () => {
+				var root    = copyFixture( "build-basic", "retry" );
+				var config  = new models.Config().load( root );
+				var options = { source : root, verbose : false, drafts : false, port : 8080 };
+				var lines   = [];
+				var calls   = [];
+				var builds  = [];
+				var builder = createStub();
+				builder.$( "problemLines", [] );
+				builder.$( "build" ).$callback( ( siteRoot, buildOptions ) => {
+					builds.append( 1 );
+					if ( [ 1, 2, 4 ].contains( builds.len() ) ) {
+						throw( message = "folder is busy" );
+					}
+					return { written : [], errors : [], warnings : [] };
+				} );
+				var watcher = prepareMock( newWatcher( lines ) );
+				watcher.$( "newBuilder", builder );
+				var before = watcher.snapshot( config );
+				fileWrite( root & "/new.md", "New" );
+
+				expect( watcher.poll( root, options, config, before, () => calls.append( 1 ) ) ).toBe( before );
+				expect( watcher.poll( root, options, config, before, () => calls.append( 1 ) ) ).toBe( before );
+				expect( calls ).toBeEmpty();
+				expect( lines ).toBe( [ "Rebuild failed, retrying: folder is busy" ] );
+
+				var after = watcher.poll( root, options, config, before, () => calls.append( 1 ) );
+				expect( after ).toHaveKey( "new.md" );
+				expect( calls ).toHaveLength( 1 );
+
+				watcher.poll( root, options, config, before, () => calls.append( 1 ) );
+				expect( lines.filter( ( line ) => line.startsWith( "Rebuild failed" ) ) ).toHaveLength( 2 );
+			} );
+
 			it( "watch polls until the stop condition is true", () => {
 				var root    = copyFixture( "build-basic", "watch" );
 				var config  = new models.Config().load( root );

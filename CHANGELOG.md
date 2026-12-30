@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `build`, `check`, `clean` and `serve` processes that share an output directory now take turns with it. Before, running one while `serve` or `build --watch` was rebuilding could fail with "file could not be found" or report links as broken, and could end `serve`.
+- `serve` and `build --watch` keep running when a rebuild hits an unexpected error: they print it and try again.
+
 ## 1.2.0
 
 ### Added
