@@ -1,0 +1,31 @@
+class {
+
+	// Every build deletes and refills outputDir, so separate processes must take turns with it.
+	function run( required string siteRoot, required any action ){
+		try {
+			var outputPath = new Config().load( siteRoot ).outputPath;
+		} catch ( any e ) {
+			if ( e.type != "ssg.ConfigError" ) {
+				rethrow;
+			}
+			return action();
+		}
+		// the OS releases the lock when the process ends, so a killed build cannot leave a stale one
+		var handle = createObject( "java", "java.io.RandomAccessFile" ).init( lockFile( outputPath ), "rw" );
+		try {
+			handle.getChannel().lock();
+			return action();
+		} finally {
+			handle.close();
+		}
+	}
+
+	// In the temp folder, because a file inside the site would be watched, and one inside outputDir deleted.
+	function lockFile( required string outputPath ){
+		var system    = createObject( "java", "java.lang.System" );
+		var canonical = createObject( "java", "java.io.File" ).init( outputPath ).getCanonicalPath();
+		var name      = "boxlang-ssg-" & hash( system.getProperty( "user.name" ) & "|" & canonical ) & ".lock";
+		return createObject( "java", "java.io.File" ).init( system.getProperty( "java.io.tmpdir" ), name );
+	}
+
+}

@@ -216,12 +216,12 @@ class {
 	}
 
 	private function buildOnce( required string siteRoot, required struct options ){
-		return buildAndReport( siteRoot, options ).errors.len() ? 2 : 0;
+		return new OutputLock().run( siteRoot, () => buildAndReport( siteRoot, options ) ).errors.len() ? 2 : 0;
 	}
 
 	private function buildAndReport( required string siteRoot, required struct options ){
 		var started = getTickCount();
-		var result  = new Builder().build( siteRoot, options );
+		var result  = newBuilder().build( siteRoot, options );
 
 		printProblems( result.warnings );
 		printProblems( result.errors );
@@ -250,13 +250,17 @@ class {
 			return 1;
 		}
 
-		var result = buildAndReport( siteRoot, parsed.options );
+		return new OutputLock().run( siteRoot, () => checkSite( siteRoot, parsed.options ) );
+	}
+
+	private function checkSite( required string siteRoot, required struct options ){
+		var result = buildAndReport( siteRoot, options );
 		if ( result.errors.len() ) {
 			return 2;
 		}
 
-		var config  = new Config().load( siteRoot, new Builder().configOverrides( parsed.options ) );
-		var checked = new LinkChecker().check( config.outputPath, result.written, config.__ssg.pathPrefix ?: "" );
+		var config  = new Config().load( siteRoot, new Builder().configOverrides( options ) );
+		var checked = newLinkChecker().check( config.outputPath, result.written, config.__ssg.pathPrefix ?: "" );
 		for ( var item in checked.broken ) {
 			out( "#item.file#: broken link #item.url#" );
 		}
@@ -266,6 +270,14 @@ class {
 		}
 		out( "Checked #checked.links# links in #checked.pages# pages" );
 		return 0;
+	}
+
+	private function newBuilder(){
+		return new Builder();
+	}
+
+	private function newLinkChecker(){
+		return new LinkChecker();
 	}
 
 	private function newWatcher(){
@@ -327,7 +339,7 @@ class {
 		}
 
 		try {
-			new Builder().clean( siteRoot );
+			new OutputLock().run( siteRoot, () => newBuilder().clean( siteRoot ) );
 		} catch ( any e ) {
 			if ( e.type != "ssg.ConfigError" ) {
 				rethrow;

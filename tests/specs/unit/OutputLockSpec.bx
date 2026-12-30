@@ -1,0 +1,134 @@
+class extends="testbox.system.BaseSpec" {
+
+	function beforeAll(){
+		variables.tmpRoot = expandPath( "/tests/tmp" ) & "/output-lock";
+		if ( directoryExists( variables.tmpRoot ) ) {
+			directoryDelete( variables.tmpRoot, true );
+		}
+		directoryCreate( variables.tmpRoot, true );
+	}
+
+	function afterAll(){
+		if ( directoryExists( variables.tmpRoot ) ) {
+			directoryDelete( variables.tmpRoot, true );
+		}
+	}
+
+	private function copyFixture( required string fixture, required string name ){
+		var target = variables.tmpRoot & "/" & name;
+		directoryCreate( target, true, true );
+		directoryCopy( expandPath( "/tests/fixtures/" & fixture ), target, true );
+		return target;
+	}
+
+	private function isLocked( required string siteRoot ){
+		var lockFile = new models.OutputLock().lockFile( new models.Config().load( siteRoot ).outputPath );
+		var handle   = createObject( "java", "java.io.RandomAccessFile" ).init( lockFile, "rw" );
+		try {
+			return isNull( handle.getChannel().tryLock() );
+		} catch ( java.nio.channels.OverlappingFileLockException e ) {
+			return true;
+		} finally {
+			handle.close();
+		}
+	}
+
+	private function buildResult(){
+		return { written : [], errors : [], warnings : [] };
+	}
+
+	private function newCli( required any builder ){
+		var cli = prepareMock( new models.Cli() );
+		cli.$( "out" );
+		cli.$( "newBuilder", builder );
+		return cli;
+	}
+
+	private function options( required string root ){
+		return { source : root, verbose : false, drafts : false, port : 8080 };
+	}
+
+	function run(){
+		describe( "OutputLock", () => {
+			it( "holds the lock while the action runs, returns its result and releases the lock", () => {
+				var root = copyFixture( "build-basic", "run" );
+				var held = new models.OutputLock().run( root, () => isLocked( root ) );
+				expect( held ).toBeTrue();
+				expect( isLocked( root ) ).toBeFalse();
+			} );
+
+			it( "releases the lock when the action throws", () => {
+				var root = copyFixture( "build-basic", "throws" );
+				expect( () => new models.OutputLock().run( root, () => {
+					throw( type = "test.Boom", message = "boom" );
+				} ) ).toThrow( "test.Boom" );
+				expect( isLocked( root ) ).toBeFalse();
+			} );
+
+			it( "locks each output directory separately and keeps the lock file out of the site", () => {
+				var lock  = new models.OutputLock();
+				var root  = copyFixture( "build-basic", "separate" );
+				var first = lock.lockFile( root & "/_site" ).getPath();
+				expect( lock.lockFile( root & "/_site" ).getPath() ).toBe( first );
+				expect( lock.lockFile( root & "/public" ).getPath() ).notToBe( first );
+				expect( first ).notToInclude( root );
+			} );
+
+			it( "runs the action without a lock when the config does not load", () => {
+				var root = copyFixture( "config-invalid", "invalid" );
+				expect( new models.OutputLock().run( root, () => "ran" ) ).toBe( "ran" );
+			} );
+		} );
+
+		describe( "Commands that write or read the output directory", () => {
+			it( "build and clean hold the lock", () => {
+				var root    = copyFixture( "build-basic", "build-clean" );
+				var held    = [];
+				var builder = createStub();
+				builder.$( "problemLines", [] );
+				builder.$( "build" ).$callback( ( siteRoot, buildOptions ) => {
+					held.append( isLocked( root ) );
+					return buildResult();
+				} );
+				builder.$( "clean" ).$callback( ( siteRoot ) => {
+					held.append( isLocked( root ) );
+				} );
+				expect( newCli( builder ).run( [ "build", "--source", root ] ) ).toBe( 0 );
+				expect( newCli( builder ).run( [ "clean", "--source", root ] ) ).toBe( 0 );
+				expect( held ).toBe( [ true, true ] );
+				expect( isLocked( root ) ).toBeFalse();
+			} );
+
+			it( "check holds the lock until it has read the links", () => {
+				var root    = copyFixture( "build-basic", "check" );
+				var held    = [];
+				var checker = createStub();
+				checker.$( "check" ).$callback( ( outputPath, written, pathPrefix ) => {
+					held.append( isLocked( root ) );
+					return { broken : [], links : 0, pages : 0 };
+				} );
+				var cli = newCli( new models.Builder() );
+				cli.$( "newLinkChecker", checker );
+				expect( cli.run( [ "check", "--source", root ] ) ).toBe( 0 );
+				expect( held ).toBe( [ true ] );
+				expect( isLocked( root ) ).toBeFalse();
+			} );
+
+			it( "the watcher holds the lock while it builds", () => {
+				var root    = copyFixture( "build-basic", "watcher" );
+				var held    = [];
+				var builder = createStub();
+				builder.$( "problemLines", [] );
+				builder.$( "build" ).$callback( ( siteRoot, buildOptions ) => {
+					held.append( isLocked( root ) );
+					return buildResult();
+				} );
+				var watcher = prepareMock( new models.Watcher( ( line ) => {} ) );
+				watcher.$( "newBuilder", builder );
+				watcher.build( root, options( root ), "Rebuilt" );
+				expect( held ).toBe( [ true ] );
+			} );
+		} );
+	}
+
+}
